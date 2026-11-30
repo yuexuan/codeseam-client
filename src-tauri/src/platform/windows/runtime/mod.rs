@@ -66,8 +66,9 @@ pub(crate) fn snapshot(record: &Value, action: &str) -> Result<Value, String> {
     let snapshot_script = if action == "read_browser" {
         include_str!("../browser/daily_browser.ps1").to_string()
     } else {
-        include_str!("runtime_snapshot.ps1")
+        powershell::with_exit_trace(include_str!("runtime_snapshot.ps1"))
             .replace("# WORKBENCH_PROCESSES", include_str!("workbench.ps1"))
+            .replace("# DESKTOP_INVENTORY", super::claude::DESKTOP_INVENTORY)
     };
     let snapshot_script = if action == "read_all" {
         snapshot_script.replace(
@@ -85,7 +86,7 @@ pub(crate) fn snapshot(record: &Value, action: &str) -> Result<Value, String> {
         };
         return super::hyperv::run(
             action,
-            json!({"profile":profile,"script":snapshot_script,"worker":super::browser::WORKER}),
+            json!({"profile":profile,"script":snapshot_script,"worker":super::browser::worker()}),
             None,
         );
     }
@@ -93,7 +94,7 @@ pub(crate) fn snapshot(record: &Value, action: &str) -> Result<Value, String> {
         return Err("本机运行没有虚拟机窗口".into());
     }
     let data = STANDARD.encode(
-        json!({"action":action,"profile":profile,"worker":super::browser::WORKER}).to_string(),
+        json!({"action":action,"profile":profile,"worker":super::browser::worker()}).to_string(),
     );
     let script = format!("$r = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{data}')) | ConvertFrom-Json\n$s = & {{ {} }} $r.action $r.profile $false $r.worker\n$s | ConvertTo-Json -Depth 15 -Compress", snapshot_script);
     let mut value: Value = powershell::run_script(script.as_bytes())?;

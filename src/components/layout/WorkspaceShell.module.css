@@ -21,7 +21,7 @@
 .sidebar > img {
   width: 3.5rem;
   height: 3.5rem;
-  filter: saturate(1.7);
+  filter: drop-shadow(0 2px 2px var(--line));
 }
 .sidebar nav {
   display: flex;
@@ -48,7 +48,8 @@
 }
 .sidebar button.active {
   color: var(--brand);
-  background: var(--selected-surface);
+  background: var(--nav-active);
+  box-shadow: var(--inset);
 }
 .settings {
   margin-top: auto;
@@ -96,7 +97,7 @@
   }
 }
 .sidebar .active svg {
-  stroke-width: 3;
+  stroke-width: 2.4;
 }
 
 .error {

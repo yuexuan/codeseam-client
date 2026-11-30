@@ -1,0 +1,68 @@
+.viewport {
+  position: fixed;
+  z-index: 1000;
+  inset-inline-end: var(--space-5);
+  bottom: 5.5rem;
+  display: grid;
+  justify-items: end;
+  gap: var(--space-2);
+  max-width: min(32rem, calc(100vw - 2.5rem));
+  pointer-events: none;
+}
+.toast {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  box-shadow: 0 4px 16px var(--line);
+  pointer-events: auto;
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+.toast > svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  margin-top: 0.12rem;
+  color: var(--brand-strong);
+}
+.toast span {
+  align-self: center;
+  max-height: 18dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.toast button {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  background: transparent;
+}
+.toast button:hover {
+  background: var(--hover);
+}
+.toast button svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.toast[data-tone='success'] > svg {
+  color: var(--success);
+}
+.toast[data-tone='error'] > svg {
+  color: var(--danger);
+}
+@media (height <= 800px) {
+  .viewport {
+    bottom: 4.25rem;
+  }
+}

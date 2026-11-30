@@ -4,7 +4,12 @@ use serde_json::Value;
 use std::{fs, path::Path, time::Duration};
 
 pub fn scan() -> Result<Vec<Check>, String> {
-    powershell::run_script(include_bytes!("preflight.ps1"))
+    let script = format!(
+        "{}\n{}",
+        super::claude::DESKTOP_INVENTORY,
+        include_str!("preflight.ps1")
+    );
+    powershell::run_script(script.as_bytes())
 }
 
 pub(crate) fn check_reset_directories(root: &Path) -> Result<(), String> {

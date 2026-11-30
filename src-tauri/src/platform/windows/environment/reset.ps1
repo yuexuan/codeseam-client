@@ -49,8 +49,9 @@ function Assert-OwnedPath([string]$Path, [string]$Parent) {
     }
     return $full
 }
-$native = Join-Path $root 'Browser\native'
-if ($request.local) { $native = Assert-OwnedPath $native $root }
+$browserRoot = Join-Path $root 'Browser'
+$native = if ($request.nativeRoot) { [string]$request.nativeRoot } else { Join-Path $browserRoot 'native' }
+if ($request.local) { $native = Assert-OwnedPath $native $browserRoot }
 $virtual = Join-Path $root 'Virtual'
 if ($request.virtual) { $virtual = Assert-OwnedPath $virtual $root }
 $backup = if ($request.backup) { Assert-OwnedPath ([string]$request.backup) $root } else { $null }

@@ -1,4 +1,5 @@
 pub(crate) mod management;
+pub(crate) mod migration;
 pub(crate) mod virtual_runtime;
 
 use crate::{
@@ -20,16 +21,9 @@ struct Confirmation {
     confirmed_at: String,
 }
 fn selected() -> Result<NodeSummary, String> {
-    let snapshot = crate::application::nodes::read()?;
-    let node = snapshot
-        .nodes
-        .into_iter()
-        .find(|n| Some(&n.id) == snapshot.selected_id.as_ref())
-        .ok_or("请先在第二步选择节点")?;
-    if node.status != "connected" || node.exit_ip.is_none() {
-        return Err("请先完成所选节点的出口测试".into());
-    }
-    Ok(node)
+    crate::application::nodes::read()?
+        .selected_verified()
+        .cloned()
 }
 const REQUIRED: &[&str] = &["exit", "timezone", "language", "time_sync", "dns", "ipv6"];
 pub(crate) use crate::platform::{hyperv::read_compatibility, runtime::open_setting};
@@ -282,7 +276,7 @@ mod tests {
         std::env::set_var("CODESEAM_TEST_DATA_DIR", &root);
         let result = std::panic::catch_unwind(|| {
             // 这里只使用模拟出口元数据，不会启动代理或修改系统设置。
-            let store = serde_json::json!({"selectedId":"fixture","nodes":[{"summary":{"id":"fixture","name":"isolated fixture","protocol":"http","region":null,"countryCode":null,"latency":1,"exitIp":"192.0.2.1","status":"connected","error":null},"config":{}}]});
+            let store = serde_json::json!({"selectedId":"fixture","nodes":[{"summary":{"id":"fixture","name":"isolated fixture","protocol":"http","region":"新加坡","countryCode":"sg","latency":1,"exitIp":"192.0.2.1","status":"connected","error":null},"config":{}}]});
             vault::save("proxy-nodes-v1.dpapi", &serde_json::to_vec(&store).unwrap()).unwrap();
             let report = read().unwrap();
             assert!(!report.confirmed);

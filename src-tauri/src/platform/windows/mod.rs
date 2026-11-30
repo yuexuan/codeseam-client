@@ -7,6 +7,7 @@ pub(crate) mod guardian;
 pub(crate) mod hyperv;
 mod managed_process;
 pub(crate) mod mihomo_process;
+pub(crate) mod migration;
 pub(crate) mod network;
 mod powershell;
 pub(crate) mod runtime;

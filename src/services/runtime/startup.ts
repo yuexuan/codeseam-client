@@ -11,12 +11,22 @@ function requireConnection(details: EnvironmentDetails) {
     throw new Error(
       details.error || '运行环境尚未连接，请检查启动状态后重试。',
     );
+  if (!Array.isArray(details.checks))
+    throw new Error('运行环境检测结果格式无效，请重新检测。');
   for (const [id, label] of [
     ['exit', '节点出口'],
     ['dns', 'DNS 连接'],
     ['browser', '专用浏览器配置'],
   ]) {
     const check = details.checks.find((item) => item.id === id);
+    // 受管连接正常时，实测出口地址仍可能轮换。
+    if (
+      id === 'exit' &&
+      check?.status === 'pending' &&
+      details.exitIp &&
+      /^[A-Z]{2}$/i.test(details.exitCountryCode ?? '')
+    )
+      continue;
     if (check?.status !== 'satisfied')
       throw new Error(
         `${label}尚未就绪：${check?.value || '未取得有效检测结果'}`,

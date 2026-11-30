@@ -12,7 +12,7 @@ pub(crate) fn read_compatibility() -> Result<Vec<Check>, String> {
 
 fn controller_script() -> String {
     // 文件 BOM 只允许出现在开头，不能插入到文件中间。
-    include_str!("virtual_runtime.ps1")
+    let script = include_str!("virtual_runtime.ps1")
         .trim_start_matches('\u{feff}')
         .replace(
             "# GUEST_FUNCTIONS",
@@ -24,10 +24,12 @@ fn controller_script() -> String {
         )
         .replace("# DAILY_RUNTIME", include_str!("daily_virtual_runtime.ps1"))
         .replace("# NODE_REPAIR", include_str!("node_repair.ps1"))
+        .replace("# MIGRATION_BACKUP", include_str!("migration_backup.ps1"))
         .replace(
             "# CONSOLE_DISPLAY",
             include_str!("console_display.ps1").trim_start_matches('\u{feff}'),
-        )
+        );
+    powershell::with_exit_trace(&script)
 }
 
 pub(crate) fn run(action: &str, config: Value, node: Option<NodeSummary>) -> Result<Value, String> {

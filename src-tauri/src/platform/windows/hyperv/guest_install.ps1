@@ -336,22 +336,8 @@ function Initialize-Guest {
             }
             Set-NetFirewallRule -Name 'CodeSeam-Block-UDP' -InterfaceAlias $externalInterfaces
             if ((Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CodeSeam-Block-UDP').Enabled -ne 'True' -or @(Get-NetFirewallProfile | Where-Object { !$_.Enabled }).Count) { throw 'Guest UDP 阻断规则未启用' }
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-            $ip = $null
-            foreach ($endpoint in @('https://www.cloudflare.com/cdn-cgi/trace','https://speed.cloudflare.com/cdn-cgi/trace')) {
-                try {
-                    $trace = (Invoke-WebRequest -Uri $endpoint -UseBasicParsing -TimeoutSec 20).Content
-                    $line = @($trace -split "`n" | Where-Object { $_.StartsWith('ip=') })
-                    if ($line.Count -ne 1) { throw 'Guest 出口检测响应缺少唯一 IP' }
-                    $ip = $line[0].Substring(3).Trim()
-                    [Net.IPAddress]::Parse($ip) | Out-Null
-                    break
-                } catch {
-                    if ($endpoint -eq 'https://speed.cloudflare.com/cdn-cgi/trace') { throw }
-                }
-            }
-            [Net.IPAddress]::Parse($ip) | Out-Null
-            return $ip
+            # EXIT_TRACE_HELPER
+            return (Get-CodeSeamExitTrace 20).ip
         }
         if ($observed -ne $record.node.exitIp) { throw "Guest 实测出口 $observed 与第二步已选出口不一致" }
         Write-GuestProgress 6 "Guest 实测出口：$observed；IPv6 已关闭，UDP 已阻断" 'satisfied'

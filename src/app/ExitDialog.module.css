@@ -1,5 +1,89 @@
-.actions {
+dialog.progressDialog {
+  width: min(408px, calc(100vw - 2rem));
+  padding: 22px 24px 18px;
+}
+
+.progressDialog h2 {
   display: flex;
-  gap: 0.75rem;
-  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 21px;
+  line-height: 1.35;
+  letter-spacing: var(--title-tracking);
+}
+
+ol.steps {
+  display: grid;
+  gap: 16px;
+  padding: 0;
+  margin: 24px 0;
+  color: var(--text);
+  font-size: 15px;
+  list-style: none;
+}
+
+.steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.5;
+}
+
+.steps svg {
+  flex-shrink: 0;
+}
+
+.progressDialog h2 svg {
+  color: var(--brand-strong);
+}
+
+.spinner {
+  color: var(--brand-strong);
+  animation: spin 1s linear infinite;
+}
+
+.done {
+  color: var(--success);
+}
+
+.failed {
+  color: var(--danger);
+}
+
+.queued {
+  color: var(--muted);
+}
+
+.elapsed,
+.waiting {
+  color: var(--secondary);
+  font-size: 13px;
+}
+
+.elapsed {
+  margin-top: 16px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }

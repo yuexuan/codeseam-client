@@ -36,9 +36,7 @@ pub(crate) fn virtual_node_config() -> Result<serde_json::Value, String> {
         .iter()
         .find(|n| Some(&n.summary.id) == store.selected_id.as_ref())
         .ok_or("请先选择节点")?;
-    if item.summary.status != "connected" {
-        return Err("请先测试所选节点".into());
-    }
+    item.summary.validate_exit()?;
     Ok(native_config(item))
 }
 pub(crate) fn with_selected<T>(

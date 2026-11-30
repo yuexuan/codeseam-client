@@ -4,7 +4,7 @@ mod scheduler;
 mod tray;
 
 use crate::application;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 fn bindings() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::new().commands(tauri_specta::collect_commands![
         commands::claude_cleanup,
@@ -29,11 +29,39 @@ fn bindings() -> tauri_specta::Builder<tauri::Wry> {
         commands::open_runtime_setting
     ])
 }
+#[cfg(windows)]
+fn apply_rounded_corners(window: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+    const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+    const DWMWCP_ROUND: u32 = 2;
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const c_void, size: u32) -> i32;
+    }
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let pref: u32 = DWMWCP_ROUND;
+    // 尽力应用圆角；失败（例如 Windows 10 不支持）时保持直角，不显示错误。
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd.0 as isize,
+            DWMWA_WINDOW_CORNER_PREFERENCE,
+            &pref as *const u32 as *const c_void,
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
 pub fn run() {
     let builder = bindings();
     tauri::Builder::default()
         .manage(operations::Operations::default())
         .setup(|app| {
+            #[cfg(windows)]
+            if let Some(window) = app.get_webview_window("main") {
+                apply_rounded_corners(&window);
+            }
             tray::install(app)?;
             if std::env::args().any(|arg| arg == "--background") {
                 if let Some(window) = app.get_webview_window("main") {
@@ -45,9 +73,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if application::workbench::load().ok().flatten().is_some() {
+                if window.label() == "main" && !matches!(application::workbench::load(), Ok(None)) {
                     api.prevent_close();
-                    let _ = window.hide();
+                    let _ = window.emit("exit-requested", ());
                 }
             }
         })

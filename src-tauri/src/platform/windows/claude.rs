@@ -101,16 +101,21 @@ pub(crate) fn targets() -> Result<Vec<(String, PathBuf)>, String> {
         ),
     ])
 }
+pub(crate) const DESKTOP_INVENTORY: &str = include_str!("claude_desktop.ps1");
+
+pub(crate) fn desktop_installed() -> Result<bool, String> {
+    let script = format!(
+        "{DESKTOP_INVENTORY}\n[bool](Get-ClaudeDesktopInstall $env:USERPROFILE) | ConvertTo-Json"
+    );
+    powershell::run_script(script.as_bytes())
+}
+
 pub(crate) fn installed() -> (bool, bool) {
     let code_installed = super::managed_process::hidden("where.exe")
         .arg("claude")
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
-    let desktop_installed = dirs::data_local_dir()
-        .map(|p| {
-            p.join("AnthropicClaude").exists() || p.join("Programs/Claude/Claude.exe").exists()
-        })
-        .unwrap_or(false);
+    let desktop_installed = desktop_installed().unwrap_or(false);
     (code_installed, desktop_installed)
 }

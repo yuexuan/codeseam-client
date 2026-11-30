@@ -52,18 +52,7 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
     ]
     .contains(&action.as_str())
     {
-        let snapshot = nodes::read()?;
-        Some(
-            snapshot
-                .nodes
-                .into_iter()
-                .find(|n| {
-                    Some(&n.id) == snapshot.selected_id.as_ref()
-                        && n.status == "connected"
-                        && n.exit_ip.is_some()
-                })
-                .ok_or("请先选择并测试节点")?,
-        )
+        Some(nodes::read()?.selected_verified()?.clone())
     } else {
         None
     };

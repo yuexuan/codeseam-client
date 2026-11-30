@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Radio } from '../../components/ui/Radio';
 import { useState } from 'react';
@@ -24,18 +25,16 @@ export function ResetEnvironment({
   const [virtual, setVirtual] = useState(virtualRuntime);
   const [keepBackup, setKeepBackup] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const [result, setResult] = useState<ResetResult>();
   const reset = async () => {
     if (busy || (!local && !virtual)) return;
     setBusy(true);
-    setError('');
     try {
       const completed = await service.reset({ local, virtual, keepBackup });
       if (!completed.completed) throw new Error('重置尚未完成，请重试');
       setResult(completed);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      toast.error(e);
     } finally {
       setBusy(false);
     }
@@ -125,7 +124,6 @@ export function ResetEnvironment({
                   ? '先备份再清除。虚拟机使用 Hyper-V 导出，可能需要较长时间和较多磁盘空间。备份保存在本机 CodeSeam 数据目录，包含浏览器登录数据，请妥善保管。'
                   : '不创建新的重置备份。清除的数据无法通过此次操作恢复，已有历史备份仍保留。'}
               </p>
-              {error && <p role="alert">{error}</p>}
               <div className={styles.dialogActions}>
                 <Button
                   variant="primary"

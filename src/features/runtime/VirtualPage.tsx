@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { Select } from '../../components/ui/Select';
 import { TextInput } from '../../components/ui/TextInput';
 import { WizardHeader } from '../../components/layout/WizardHeader';
@@ -63,7 +64,8 @@ export function VirtualPage({
   const [phase, setPhase] = useState(demo === 'guest' ? 'guest' : 'entry');
   const [initializationError, setInitializationError] = useState('');
   const [installStep, setInstallStep] = useState('');
-  const [later, setLater] = useState(false);
+  const remindRestart = () =>
+    toast.info('进度已保留，请保存工作后重启 Windows。');
   const [demoReboot, setDemoReboot] = useState(false);
   const resource = useQuery({
     queryKey: ['virtual-resources'],
@@ -107,6 +109,7 @@ export function VirtualPage({
   const guest = useQuery({
     queryKey: ['virtual-guest'],
     enabled: phase === 'guest',
+    meta: { polling: true },
     refetchInterval: preview ? false : 5000,
     queryFn: async (): Promise<GuestStatus> =>
       preview
@@ -125,6 +128,7 @@ export function VirtualPage({
     void virtualOperation('initialize')
       .then(() => guest.refetch())
       .catch((error: unknown) => {
+        toast.error(error);
         setInitializationError(String(error));
         void guest.refetch();
       });
@@ -132,6 +136,7 @@ export function VirtualPage({
   const image = useQuery({
     queryKey: ['virtual-image-progress'],
     enabled: !preview && installStep === 'download',
+    meta: { polling: true },
     refetchInterval: 500,
     queryFn: () =>
       virtualOperation<{ received: number; total?: number }>('image_status'),
@@ -160,7 +165,7 @@ export function VirtualPage({
       if (preview) {
         if (kind === 'create') setPhase('guest');
         if (kind === 'enable') setDemoReboot(true);
-        if (kind === 'restart') setLater(true);
+        if (kind === 'restart') remindRestart();
         return;
       }
       if (kind === 'create') {
@@ -282,15 +287,6 @@ export function VirtualPage({
               : '为 Claude 准备单独的 Windows 虚拟机，确认资源配置后再创建。'
         }
       />
-      {phase !== 'guest' &&
-        phase !== 'installing' &&
-        (resource.error || action.error) && (
-          <p role="alert" className={styles.error}>
-            {resource.error
-              ? '无法读取虚拟化环境，请重新检测。'
-              : action.error?.message}
-          </p>
-        )}
       {preparing ? (
         <Surface className={styles.prepare}>
           <div className={styles.summary}>
@@ -338,7 +334,7 @@ export function VirtualPage({
                 重启后重新打开 CodeSeam，复验通过后进入配置页；创建仍需确认。
               </p>
               <div className={styles.actions}>
-                <Button onClick={() => setLater(true)}>稍后重启</Button>
+                <Button onClick={() => remindRestart()}>稍后重启</Button>
                 <Button
                   variant="primary"
                   onClick={() => action.mutate('restart')}
@@ -347,9 +343,6 @@ export function VirtualPage({
                   立即重启
                 </Button>
               </div>
-              {later && (
-                <p role="status">进度已保留，请保存工作后重启 Windows。</p>
-              )}
             </>
           ) : (
             <>

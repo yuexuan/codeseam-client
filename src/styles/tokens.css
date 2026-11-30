@@ -5,7 +5,7 @@
   --text: #111114;
   --secondary: #383942;
   --muted: #62646d;
-  --brand: #ff710d;
+  --brand: #ec680e;
   --brand-strong: #bc450b;
   --on-primary: #fff;
   --success: #237a30;
@@ -21,12 +21,18 @@
   --overlay: rgb(35 30 25 / 30%);
   --badge-fill: #ffe7d1;
   --selected-surface: #ffdfca;
+  --nav-active: linear-gradient(160deg, #fdebe6, #ffd6bd);
   --selected-line: rgb(255 255 255 / 90%);
   --connected-surface: #d8efca;
   --primary-fill: linear-gradient(180deg, #ff951b, #e75c00);
   --success-fill: linear-gradient(150deg, #7ec845, #19770e);
-  --app-background:
-    #fbf1f6;
+  --window-edge: rgb(111 78 88 / 32%);
+  --window-highlight: rgb(255 255 255 / 80%);
+  --app-background: linear-gradient(118deg, #fcf2f7 5%, #fcf4f7 46%, #f8ebf2 100%);
+  --panel-body: linear-gradient(120deg, #fff9f8b8, #fcf2f6b3);
+  --panel-band: linear-gradient(104deg, #fff7f790, #f8e8eea6);
+  --icon-tile: linear-gradient(155deg, #fff3ea, #ffdbc6);
+  --code-tile: linear-gradient(145deg, #665348, #342b27);
   --shadow: 0 1px 2px rgb(95 55 70 / 3%);
   --inset: inset 0 1px 0 rgb(255 255 255 / 90%);
   --blur: 20px;
@@ -89,6 +95,11 @@
     --line-strong: rgb(224 198 178 / 40%);
     --separator: rgb(224 198 178 / 12%);
     --app-background: #211f1e;
+    --window-edge: rgb(255 255 255 / 24%);
+    --window-highlight: rgb(255 255 255 / 8%);
+    --panel-body: var(--surface);
+    --panel-band: var(--surface);
+    --nav-active: var(--selected-surface);
     --brand: #dfab70;
     --brand-strong: #efbb7e;
     --success: #8bc787;
@@ -105,6 +116,8 @@
   :root {
     --surface: var(--surface-solid);
     --blur: 0;
+    --panel-body: var(--surface-solid);
+    --panel-band: var(--surface-solid);
   }
 }
 @media (forced-colors: active) {
@@ -117,6 +130,10 @@
     --line: CanvasText;
     --line-strong: CanvasText;
     --app-background: Canvas;
+    --window-edge: CanvasText;
+    --panel-body: Canvas;
+    --panel-band: Canvas;
+    --nav-active: Highlight;
     --brand: Highlight;
     --brand-strong: Highlight;
     --primary-fill: Highlight;

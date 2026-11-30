@@ -139,7 +139,7 @@ try {
             $previousState=$state
             $events=@($events | Select-Object -Last 500); $signature=$signatureNext
         }
-        $result=@{schema=1;heartbeat=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds();at=$at.ToString('o');generation=$config.generation;runtimeId=$config.runtimeId;state=$state;error=$reason;online=[bool]($fresh -and $vmState -eq 'Running');vmState=$vmState;name=$(if ($vm) {$vm.Name} else {'本机 Windows'});cpu=$(if ($vm) {[int]$vm.ProcessorCount} else {$null});memory=$(if ($vm) {[math]::Round($vm.MemoryStartup/1GB,1)} else {$null});processes=$(if ($fresh) {$last.processes} else {$null});checks=$(if ($fresh) {$last.checks} else {@()});exitIp=$(if ($fresh) {$last.exitIp} else {$null});verifiedAt=$(if ($fresh) {$last.verifiedAt} else {$null});limitation=$(if ($fresh) {$last.limitation} else {$null});events=$events}
+        $result=@{schema=1;heartbeat=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds();at=$at.ToString('o');generation=$config.generation;runtimeId=$config.runtimeId;state=$state;error=$reason;online=[bool]($fresh -and $vmState -eq 'Running');vmState=$vmState;name=$(if ($vm) {$vm.Name} else {'本机 Windows'});cpu=$(if ($vm) {[int]$vm.ProcessorCount} else {$null});memory=$(if ($vm) {[math]::Round($vm.MemoryStartup/1GB,1)} else {$null});processes=$(if ($fresh) {$last.processes} else {$null});checks=@(if ($fresh) {$last.checks});exitIp=$(if ($fresh) {$last.exitIp} else {$null});exitCountryCode=$(if ($fresh) {$last.exitCountryCode});verifiedAt=$(if ($fresh) {$last.verifiedAt} else {$null});limitation=$(if ($fresh) {$last.limitation} else {$null});events=$events}
         Save-GuardianStatus $result
         Start-Sleep -Seconds 3
     } while ($true)

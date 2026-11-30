@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { ResetEnvironment } from './ResetEnvironment';
 import type { WorkbenchService } from '../../services/workbench';
@@ -62,7 +63,10 @@ export function SettingsPage({
   });
   const startupMutation = useMutation({
     mutationFn: (enabled: boolean) => service.setStartup(enabled),
-    onSuccess: () => preferences.refetch(),
+    onSuccess: (_, enabled) => {
+      toast.success(enabled ? '已开启开机启动' : '已关闭开机启动');
+      return preferences.refetch();
+    },
   });
   const startup = preferences.data?.startup ?? false;
   const setStartup = (enabled: boolean) => startupMutation.mutate(enabled);
@@ -85,11 +89,6 @@ export function SettingsPage({
         <span className={styles.headerNote}>CodeSeam 偏好与本地数据</span>
       </WorkspaceHeader>
       <div className={styles.page} key={section}>
-        {(preferences.error || startupMutation.error) && (
-          <p role="alert">
-            {startupMutation.error?.message ?? preferences.error?.message}
-          </p>
-        )}
         <p className={styles.preview}>
           <Info size={18} />
           <span>
@@ -189,21 +188,21 @@ export function SettingsPage({
             <SettingGroup title="窗口与系统托盘" icon={Monitor}>
               <SettingRow
                 title="关闭窗口后"
-                description="日常模式下隐藏到系统托盘，Guardian 继续运行。"
+                description="日常模式可选择完整退出或隐藏到系统托盘。"
               >
-                后台运行
+                关闭时询问
               </SettingRow>
               <SettingRow
                 title="当前版本行为"
                 description="可从系统托盘重新打开工作台，或从此处完整退出。"
               >
-                关闭时隐藏
+                托盘可恢复
               </SettingRow>
             </SettingGroup>
             <SettingGroup title="完整退出" icon={Power}>
               <SettingRow
                 title="退出 CodeSeam"
-                description="退出前需确认关闭 Claude 相关应用，再停止后台守护。"
+                description="关闭当前环境的 Claude 应用；Virtual 模式还会正常关闭受管虚拟机。"
               >
                 <Button onClick={onExit}>退出 CodeSeam</Button>
               </SettingRow>

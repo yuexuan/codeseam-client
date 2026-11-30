@@ -53,8 +53,7 @@ Probe 'code' 'apps' 'Claude Code' 'Get-Command claude' {
  else {Add 'code' 'apps' 'Claude Code' '尚未安装' 'pending' '第六步提供官方安装入口；不阻塞环境预检。' 'Get-Command claude'}
 }
 Probe 'desktop' 'apps' 'Claude Desktop' 'Windows app inventory' {
- $apps=@(Get-AppxPackage -Name '*Claude*')
- $installed=$apps.Count -gt 0 -or (Test-Path -LiteralPath "$env:LOCALAPPDATA\AnthropicClaude\Claude.exe") -or (Test-Path -LiteralPath "$env:LOCALAPPDATA\Programs\Claude\Claude.exe")
+ $installed=[bool](Get-ClaudeDesktopInstall $env:USERPROFILE)
  if($installed){Add 'desktop' 'apps' 'Claude Desktop' '已安装' 'satisfied' '仅确认安装；未启动或验证网络路径。' 'Get-AppxPackage / 已知安装路径'}
  else {Add 'desktop' 'apps' 'Claude Desktop' '未在已知路径发现' 'unknown' '已检查 Windows 安装包与已知目录，不能排除自定义安装路径。' 'Get-AppxPackage / 已知安装路径'}
 }

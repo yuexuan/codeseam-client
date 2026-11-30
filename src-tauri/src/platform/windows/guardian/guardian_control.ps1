@@ -56,7 +56,10 @@ if ($request.action -eq 'install') {
     Start-ScheduledTask -TaskName $taskName
     @{installed=$true} | ConvertTo-Json -Compress
 } elseif ($request.action -eq 'stop') {
-    Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+    $task=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    if ($task) {
+        Stop-ScheduledTask -InputObject $task -ErrorAction Stop
+        Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction Stop
+    }
     @{stopped=$true} | ConvertTo-Json -Compress
 } else { throw '未知 Guardian 操作' }

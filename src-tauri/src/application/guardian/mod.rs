@@ -82,6 +82,7 @@ pub fn merge(record: &mut Value, mut snapshot: Value, now: u64) {
             "memoryAvailable",
             "diskAvailable",
             "exitIp",
+            "exitCountryCode",
         ] {
             environment[key] = Value::Null;
         }
@@ -91,9 +92,21 @@ pub fn merge(record: &mut Value, mut snapshot: Value, now: u64) {
             json!({"at":snapshot["at"],"online":false,"error":snapshot["error"]});
     } else if record["virtualRuntime"] == true {
         environment["exitIp"] = snapshot["exitIp"].clone();
-        environment["checks"] = snapshot["checks"].clone();
+        environment["exitCountryCode"] = snapshot["exitCountryCode"].clone();
+        environment["checks"] = json!(snapshot["checks"].as_array().cloned().unwrap_or_default());
         if let Some(checks) = environment["checks"].as_array_mut() {
-            checks.push(json!({"id":"exit","value":snapshot["exitIp"].as_str().unwrap_or("出口待复验"),"status":if snapshot["state"]=="monitoring" && snapshot["exitIp"]==record["baseline"]["profile"]["verification"]["exitIp"] {"satisfied"} else {"unknown"},"label":if snapshot["state"]=="monitoring" {"与基线一致"} else {"待复验"}}));
+            let ip = snapshot["exitIp"].as_str();
+            let (status, label) = match ip {
+                Some(ip)
+                    if Some(ip)
+                        == record["baseline"]["profile"]["verification"]["exitIp"].as_str() =>
+                {
+                    ("satisfied", "与基线一致")
+                }
+                Some(_) => ("pending", "出口已变化"),
+                None => ("unknown", "待复验"),
+            };
+            checks.push(json!({"id":"exit","value":ip.unwrap_or("出口待复验"),"status":status,"label":label}));
         }
     }
     record["observation"]["at"] = snapshot["at"].clone();
@@ -183,6 +196,28 @@ mod tests {
             103,
         );
         assert_eq!(r["observation"]["environment"]["online"], false);
+    }
+    #[test]
+    fn malformed_guardian_checks_remain_an_array_without_reusing_old_evidence() {
+        for checks in [json!({}), Value::Null, json!("invalid")] {
+            let mut r = record();
+            let g = generation(&r);
+            merge(
+                &mut r,
+                json!({"generation":g,"heartbeat":100,"at":"100","online":true,"state":"locked","vmState":"Running","checks":checks,"error":"browser version changed"}),
+                101,
+            );
+            let checks = r["observation"]["environment"]["checks"]
+                .as_array()
+                .unwrap();
+            assert_eq!(checks.len(), 1);
+            assert_eq!(checks[0]["id"], "exit");
+            assert_eq!(checks[0]["status"], "unknown");
+            assert_eq!(
+                r["observation"]["environment"]["error"],
+                "browser version changed"
+            );
+        }
     }
     #[test]
     #[ignore = "Installs/restarts the real background Guardian for the existing formal Runtime"]

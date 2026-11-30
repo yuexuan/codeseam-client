@@ -20,7 +20,16 @@ pub(super) fn store_lock() -> Result<std::sync::MutexGuard<'static, ()>, String>
 pub(super) fn load() -> Result<Store, String> {
     match vault::read("proxy-nodes-v1.dpapi")? {
         Some(bytes) => {
-            serde_json::from_slice(&bytes).map_err(|_| "节点记录无法读取，原文件已保留".into())
+            let mut store: Store =
+                serde_json::from_slice(&bytes).map_err(|_| "节点记录无法读取，原文件已保留")?;
+            // 旧记录曾将仅延迟成功的节点标为 connected。
+            for record in &mut store.nodes {
+                let node = &mut record.summary;
+                if node.status == "connected" && node.validate_exit().is_err() {
+                    node.status = "unknown".into();
+                }
+            }
+            Ok(store)
         }
         None => Ok(Store::default()),
     }

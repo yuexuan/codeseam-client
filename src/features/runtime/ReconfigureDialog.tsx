@@ -10,7 +10,6 @@ type Props = {
   target: boolean;
   onSelect: (virtual: boolean) => void;
   pending: boolean;
-  error?: string;
   onClose: () => void;
   onConfirm: () => void;
 };
@@ -20,7 +19,6 @@ export function ReconfigureDialog({
   target,
   onSelect,
   pending,
-  error,
   onClose,
   onConfirm,
 }: Props) {
@@ -84,8 +82,9 @@ export function ReconfigureDialog({
           <div>
             <strong>请先保存工作</strong>
             <p>
-              运行中的受管 Claude
-              应用将关闭。系统会先备份配置，再准备目标环境。登录状态不会自动迁移。
+              {virtual && !target
+                ? '系统会关闭虚拟机中的受管 Claude 应用，加密备份并校验数据。之后可选择节点、准备本机并恢复数据。登录状态将在本机确认。'
+                : '运行中的受管 Claude 应用将关闭。系统会先备份配置，再准备目标环境。'}
             </p>
             <p>
               验证通过并确认新基线后，配置才会生效。现有虚拟机、Profile
@@ -93,18 +92,19 @@ export function ReconfigureDialog({
             </p>
           </div>
         </aside>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
-        )}
       </div>
       <footer className={styles.footer}>
         <Button disabled={pending} onClick={onClose}>
           取消
         </Button>
         <Button variant="primary" disabled={pending} onClick={onConfirm}>
-          {pending ? '正在备份并准备环境…' : '开始重新配置'}
+          {virtual && !target
+            ? pending
+              ? '正在加密备份并校验…'
+              : '备份并开始切换'
+            : pending
+              ? '正在备份并准备环境…'
+              : '开始重新配置'}
         </Button>
       </footer>
     </Dialog>

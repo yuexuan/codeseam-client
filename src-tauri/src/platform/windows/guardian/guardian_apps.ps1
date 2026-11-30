@@ -7,11 +7,18 @@ if ($Operation -eq 'repair') {
     $settings=Get-Content -LiteralPath 'C:\ProgramData\CodeSeam\Guardian\config.json' -Raw | ConvertFrom-Json
     if ($settings.profile.profileId -ne $Profile.profileId) { throw 'Guardian 与正式 Profile 身份不一致' }
     if ($settings.networkConfigHash -and (Get-FileHash -LiteralPath 'C:\ProgramData\CodeSeam\Network\config.json' -Algorithm SHA256).Hash -ne $settings.networkConfigHash) { throw '受管代理配置存在外部冲突，未覆盖，请重新配置环境' }
+    # 此显式恢复操作仅为正式 Guest 上行网卡恢复 DNS。
+    $uplinks=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
+        Where-Object { $_.InterfaceAlias -ne 'CodeSeam-TUN' -and $_.NextHop -ne '0.0.0.0' } |
+        Select-Object -ExpandProperty InterfaceIndex -Unique)
     $external=@(Get-NetAdapter | Where-Object { $_.Name -ne 'CodeSeam-TUN' -and $_.Status -eq 'Up' })
     foreach ($adapter in $external) {
         if (@($adapter | Get-NetAdapterBinding -ComponentID ms_tcpip6 | Where-Object Enabled).Count) { throw '外部网卡 IPv6 与已应用值冲突，未覆盖，请重新配置环境' }
-        $dns=@($adapter | Get-DnsClientServerAddress -AddressFamily IPv4)
-        if (@($dns.ServerAddresses | Where-Object {$_ -ne '198.18.0.2'}).Count) { throw '外部网卡 DNS 与已应用值冲突，未覆盖，请重新配置环境' }
+        $dns=@((Get-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction Stop).ServerAddresses)
+        if ($dns.Count -ne 1 -or $dns[0] -ne '198.18.0.2') {
+            if ($uplinks.Count -ne 1 -or $adapter.ifIndex -ne $uplinks[0]) { throw ('请核对 Guest 网卡 DNS：' + $adapter.Name) }
+            Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses '198.18.0.2' -ErrorAction Stop
+        }
     }
     Start-ScheduledTask -TaskName 'CodeSeam-Network' -ErrorAction Stop
     $deadline=[DateTime]::UtcNow.AddSeconds(30)
@@ -21,11 +28,25 @@ if ($Operation -eq 'repair') {
     Set-DnsClientServerAddress -InterfaceIndex $tun.ifIndex -ServerAddresses '198.18.0.2'
     return @{repaired=$true}
 }
-if ($Operation -eq 'stop') {
-    $remaining=@(Stop-GuardianProcesses $identified $Kind $Force)
+if ($Operation -in @('exit','stop')) {
+    $pending=@(Stop-GuardianProcesses $identified $Kind $Force)
+    # 发出关闭请求后重新扫描；Electron 子进程可能随父进程一同退出。
+    $all=@(Get-CimInstance Win32_Process)
+    $live=Get-GuardianProcesses $all $Profile.profilePath
+    $remaining=@($live.Values | Where-Object { !$Kind -or $_.kind -eq $Kind } | ForEach-Object {
+        @{id=[int]$_.process.ProcessId;app=$(if ($_.trusted) {$_.kind} else {$_.kind + ' · 身份待确认'})}
+    })
+    foreach ($item in $pending) {
+        $original=$identified[[int]$item.id].process
+        if (!$live.ContainsKey([int]$item.id) -and @($all | Where-Object { $_.ProcessId -eq $item.id -and $_.CreationDate -eq $original.CreationDate -and $_.ExecutablePath -eq $original.ExecutablePath }).Count) {
+            $remaining+=$item
+        }
+    }
     return @{stopped=($remaining.Count -eq 0);remaining=$remaining}
 }
-if ($Operation -eq 'suspend') {
+if ($Operation -in @('suspend','suspend_idle')) {
+    if ($Operation -eq 'suspend_idle' -and !(Test-GuardianIdentity $Profile.executable 'web')) { throw '专用浏览器的发布者签名未通过验证' }
+    if ($Operation -eq 'suspend_idle' -and $identified.Count) { throw '请先保存并关闭当前环境的受管应用，再复验新版浏览器' }
     $null=Set-GuardianProfileLock $Profile $true
     if ($Virtual) { Stop-ScheduledTask -TaskName 'CodeSeam-Guardian' -ErrorAction SilentlyContinue; Disable-ScheduledTask -TaskName 'CodeSeam-Guardian' -ErrorAction SilentlyContinue | Out-Null }
     return @{suspended=$true}
@@ -47,8 +68,8 @@ if (!$Virtual) { throw '本机 Claude Code / Desktop 网络隔离尚未验收，
 if (@($identified.Values | Where-Object kind -eq $Kind).Count) { return @{started=$true;reused=$true} }
 $desktopHome=if ($Profile.profilePath -match '^(?<home>.+)\\AppData\\Local\\') {$Matches.home} else {throw 'Guest 桌面目录无法识别'}
 $executable=if ($Kind -eq 'code') {Join-Path $desktopHome '.local\bin\claude.exe'} else {
-    $candidates=@(Get-ChildItem -LiteralPath (Join-Path $desktopHome 'AppData\Local\AnthropicClaude') -Directory -Filter 'app-*' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | ForEach-Object {Join-Path $_.FullName 'claude.exe'} | Where-Object {Test-Path -LiteralPath $_ -PathType Leaf})
-    if ($candidates.Count) {$candidates[0]} else {$null}
+    $desktopInstall=Get-ClaudeDesktopInstall $desktopHome
+    $desktopInstall.path
 }
 if (!$executable -or !(Test-Path -LiteralPath $executable -PathType Leaf)) { throw '没有找到可安全启动的 Claude 可执行文件，请从官方安装入口安装' }
 if (!(Test-GuardianIdentity $executable $Kind)) { throw '应用发布者身份未通过验证，已取消启动' }
@@ -57,6 +78,8 @@ if (!(Test-GuardianRule $executable $interfaces)) { throw '应用的直接网络
 $name='CodeSeam-App-' + [guid]::NewGuid().ToString('N')
 $action=if ($Kind -eq 'code') {
     New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NoExit -Command "& ''' + $executable.Replace("'","''") + '''"') -WorkingDirectory $desktopHome
+} elseif ($desktopInstall.appId) {
+    New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'explorer.exe') -Argument ('shell:AppsFolder\' + $desktopInstall.appId)
 } else {New-ScheduledTaskAction -Execute $executable -WorkingDirectory (Split-Path $executable)}
 $principal=New-ScheduledTaskPrincipal -UserId 'CodeSeam' -LogonType Interactive -RunLevel Limited
 $settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries

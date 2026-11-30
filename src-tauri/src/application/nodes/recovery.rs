@@ -1,24 +1,13 @@
 //! 独立于初始化向导的节点维护流程。
-use crate::application::{browser, nodes, runtime, runtime::management};
+use crate::application::{browser, runtime, runtime::management};
+use crate::domain::nodes::{NodeSnapshot, NodeSummary};
 use crate::infrastructure::vault;
 use serde_json::{json, Value};
 
-pub fn validate_switch(
-    record: &Value,
-    snapshot: &crate::domain::nodes::NodeSnapshot,
+pub fn validate_switch<'a>(
+    snapshot: &'a NodeSnapshot,
     id: &str,
-) -> Result<(), String> {
-    let baseline_id = record["baseline"]["profile"]["nodeId"].as_str();
-    let baseline = snapshot
-        .nodes
-        .iter()
-        .find(|node| Some(node.id.as_str()) == baseline_id);
-    let country = record["nodeCountry"]["code"]
-        .as_str()
-        .or_else(|| record["runtime"]["node"]["countryCode"].as_str())
-        .or_else(|| baseline.and_then(|node| node.country_code.as_deref()))
-        .filter(|code| !code.is_empty())
-        .ok_or("当前环境出口国家待确认，请先完成节点检测")?;
+) -> Result<&'a NodeSummary, String> {
     let target = snapshot
         .nodes
         .iter()
@@ -31,23 +20,18 @@ pub fn validate_switch(
     {
         return Err("请等待节点测试完成后再切换".into());
     }
-    if target.status != "connected"
-        || target
-            .exit_ip
+    target.validate_exit()?;
+    Ok(target)
+}
+
+pub fn selected_target(snapshot: &NodeSnapshot) -> Result<&NodeSummary, String> {
+    validate_switch(
+        snapshot,
+        snapshot
+            .selected_id
             .as_deref()
-            .and_then(|ip| ip.parse::<std::net::IpAddr>().ok())
-            .is_none()
-    {
-        return Err("请先完成目标节点的真实出口测试".into());
-    }
-    if !target
-        .country_code
-        .as_deref()
-        .is_some_and(|code| code.eq_ignore_ascii_case(country))
-    {
-        return Err("仅可选择与当前环境出口国家一致的节点".into());
-    }
-    Ok(())
+            .ok_or("请选择节点并完成出口测试")?,
+    )
 }
 
 pub fn backup(record: &mut Value) -> Result<(), String> {
@@ -77,24 +61,7 @@ pub fn backup(record: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-pub fn apply(record: &Value) -> Result<(Value, Value), String> {
-    let snapshot = nodes::read()?;
-    let node = snapshot
-        .nodes
-        .iter()
-        .find(|node| {
-            Some(&node.id) == snapshot.selected_id.as_ref()
-                && node.status == "connected"
-                && node.exit_ip.is_some()
-        })
-        .ok_or("请选择节点并完成连接测试")?;
-    if snapshot
-        .nodes
-        .iter()
-        .any(|node| matches!(node.status.as_str(), "testing" | "queued"))
-    {
-        return Err("请等待节点测试完成后再应用".into());
-    }
+pub fn apply(record: &Value, node: &NodeSummary) -> Result<(Value, Value, Value), String> {
     let virtual_runtime = record["virtualRuntime"] == true;
     management::observe(record, "pause_apps")?;
     let runtime = if virtual_runtime {
@@ -132,14 +99,18 @@ pub fn apply(record: &Value) -> Result<(Value, Value), String> {
     {
         return Err("应用期间节点或出口已变化，请重新测试后重试".into());
     }
-    Ok((baseline, runtime))
+    Ok((
+        baseline,
+        runtime,
+        json!({"code":node.country_code,"region":node.region}),
+    ))
 }
 
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
     #[test]
-    fn daily_switch_requires_a_verified_same_country_exit() {
+    fn daily_switch_accepts_verified_exits_across_countries() {
         use crate::domain::nodes::{NodeSnapshot, NodeSummary, ProxyRuntime};
         let node = |id: &str, country: Option<&str>| NodeSummary {
             id: id.into(),
@@ -165,26 +136,17 @@ mod tests {
                 version: None,
             },
         };
-        let record = json!({"baseline":{"profile":{"nodeId":"base"}}});
-        assert!(validate_switch(&record, &snapshot, "same").is_ok());
-        assert!(validate_switch(&record, &snapshot, "foreign")
-            .unwrap_err()
-            .contains("国家"));
-        assert!(validate_switch(&record, &snapshot, "unknown").is_err());
-        assert!(validate_switch(&record, &snapshot, "missing").is_err());
+        assert!(validate_switch(&snapshot, "same").is_ok());
+        assert!(validate_switch(&snapshot, "foreign").is_ok());
+        assert!(validate_switch(&snapshot, "unknown").is_err());
+        assert!(validate_switch(&snapshot, "missing").is_err());
         snapshot.nodes[1].exit_ip = Some("invalid".into());
-        assert!(validate_switch(&record, &snapshot, "same").is_err());
+        assert!(validate_switch(&snapshot, "same").is_err());
         snapshot.nodes[1].exit_ip = Some("192.0.2.1".into());
         snapshot.nodes[0].status = "testing".into();
-        assert!(validate_switch(&record, &snapshot, "same")
+        assert!(validate_switch(&snapshot, "same")
             .unwrap_err()
             .contains("等待"));
-        snapshot.nodes[0].status = "failed".into();
-        snapshot.nodes[0].country_code = None;
-        assert!(validate_switch(&record, &snapshot, "same").is_err());
-        let persisted =
-            json!({"nodeCountry":{"code":"sg"}, "baseline":{"profile":{"nodeId":"base"}}});
-        assert!(validate_switch(&persisted, &snapshot, "same").is_ok());
     }
     #[test]
     fn repair_backup_survives_failure_and_retry_without_replacing_the_baseline() {
@@ -213,7 +175,9 @@ mod tests {
                     .unwrap(),
                 b"original provider"
             );
-            assert!(apply(&record).unwrap_err().contains("测试"));
+            assert!(selected_target(&crate::application::nodes::read().unwrap())
+                .unwrap_err()
+                .contains("测试"));
             backup(&mut record).unwrap();
             assert_eq!(record["nodeRepair"], checkpoint);
             assert_eq!(record["baseline"]["profile"]["profileId"], "keep");

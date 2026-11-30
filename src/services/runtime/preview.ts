@@ -1,8 +1,14 @@
-import type { RuntimeReport, Check } from '../../bindings/commands';
+import type {
+  RuntimeReport,
+  Check,
+  NodeSummary,
+} from '../../bindings/commands';
 import type { RuntimeService } from './index';
 
 // 仅由 App 在显式启用的开发预览模式下注入。
-export function createRuntimePreview(): RuntimeService {
+export function createRuntimePreview(
+  selected?: () => Promise<NodeSummary | undefined>,
+): RuntimeService {
   const checks: Check[] = [
     ['exit', '代理出口', 'SG-01 · 103.163.220.47'],
     ['timezone', '系统时区', 'Singapore Standard Time'],
@@ -39,16 +45,25 @@ export function createRuntimePreview(): RuntimeService {
     ready: true,
     targetTimezone: 'Singapore Standard Time',
   });
+  const read = async (): Promise<RuntimeReport> => {
+    const result = report();
+    const node = await selected?.();
+    return node
+      ? {
+          ...result,
+          node,
+          checks: checks.map((check) =>
+            check.id === 'exit'
+              ? { ...check, value: `${node.name} · ${node.exitIp}` }
+              : check,
+          ),
+        }
+      : result;
+  };
   return {
-    async read() {
-      return report();
-    },
-    async confirm() {
-      return report();
-    },
-    async applySetting() {
-      return report();
-    },
+    read,
+    confirm: read,
+    applySetting: read,
     async openSetting() {},
     async readCompatibility() {
       return [

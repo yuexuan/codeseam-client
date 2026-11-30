@@ -257,21 +257,18 @@ export function BrowserPage({
               />
             ))}
           </div>
-          {!busy &&
-            (result.isError || operation.isError || p?.verificationError) && (
-              <p role="alert" className={styles.error}>
-                {result.error?.message ??
-                  operation.error?.message ??
-                  p?.verificationError}
-              </p>
-            )}
+          {!busy && p?.verificationError && (
+            <p role="alert" className={styles.error}>
+              {p.verificationError}
+            </p>
+          )}
           {(p || busy) && (
             <p className={styles.note}>
               {busy
                 ? '正在自动关闭占用专用 Profile 的浏览器并继续初始化，登录数据会保留。校对版本、升级及出口验证可能需数分钟。'
                 : ready
                   ? '浏览器版本与网络验证已通过。可打开验证页面自行查看 IP 质量；下一步会复验并显示确认摘要；正式基线将在最终确认后保存。'
-                  : '已有 Profile 和登录状态已保留。请处理上方提示后点击重试，继续初始化。'}
+                  : '已有 Profile 和登录状态已保留。请检查未完成项后点击重试，继续初始化。'}
             </p>
           )}
         </Surface>

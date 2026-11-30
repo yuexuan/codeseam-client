@@ -2,11 +2,13 @@
 //! 不等同于正式运行环境基线；只有显式完成最终确认才会创建正式基线。
 mod baseline;
 mod observation;
+mod shutdown;
+pub(crate) use shutdown::prepare_exit;
 #[cfg(test)]
 mod tests;
 
 use crate::application::{
-    browser, guardian, nodes, preferences, recovery::reset, runtime::management,
+    browser, guardian, nodes, preferences, recovery::reset, runtime::{management, migration},
 };
 pub(crate) use baseline::load;
 use baseline::{save, valid_profile, validate_daily_browser, validate_runtime_start};
@@ -48,6 +50,9 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
     if action == "confirm" {
         return baseline::confirm(&input);
     }
+    if action == "exit_prepare" {
+        return prepare_exit(input["force"] == true, |_, _| {});
+    }
     let mut record = load()?.ok_or("请先完成初始化确认")?;
     match action.as_str() {
         "guardian_history" => {
@@ -56,32 +61,25 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
         "node_switch" => {
             let snapshot = nodes::read()?;
             let id = input["id"].as_str().ok_or("缺少目标节点")?;
-            nodes::recovery::validate_switch(&record, &snapshot, id)?;
-            // 更改候选选择前，先保存已确认的国家/地区。
-            if !record["nodeCountry"].is_object() {
-                let target = snapshot
-                    .nodes
-                    .iter()
-                    .find(|node| node.id == id)
-                    .ok_or("节点已不存在")?;
-                record["nodeCountry"] =
-                    json!({"code": target.country_code, "region": target.region});
-            }
+            nodes::recovery::validate_switch(&snapshot, id)?;
             nodes::recovery::backup(&mut record)?;
             save(&record)?;
             nodes::select(id.into())?;
             return execute("node_repair".into(), "{}".into());
         }
         "node_repair" => {
+            let snapshot = nodes::read()?;
+            let node = nodes::recovery::selected_target(&snapshot)?;
             nodes::recovery::backup(&mut record)?;
             save(&record)?;
-            let (baseline, runtime) = nodes::recovery::apply(&record)?;
+            let (baseline, runtime, country) = nodes::recovery::apply(&record, node)?;
             if !valid_profile(&baseline["profile"]) {
                 return Err("节点或浏览器复验未通过，请重新应用节点".into());
             }
-            record["previousBaseline"] = json!({"confirmedAt":record["confirmedAt"],"backup":record["nodeRepair"]["backup"]});
+            record["previousBaseline"] = json!({"confirmedAt":record["confirmedAt"],"countryCode":record["nodeCountry"]["code"].as_str().or(record["runtime"]["node"]["countryCode"].as_str()),"backup":record["nodeRepair"]["backup"]});
             record["baseline"] = baseline;
             record["runtime"] = runtime;
+            record["nodeCountry"] = country;
             record["confirmedAt"] = json!(now());
             record["baselineVersion"] = json!(record["baselineVersion"].as_u64().unwrap_or(1) + 1);
             record["observation"] = Value::Null;
@@ -133,6 +131,9 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
             }
             validate_daily_browser(&record)?;
             management::app_action(&record, "repair", "", false)?;
+            if input["verifyBrowserVersion"] == true {
+                baseline::revalidate_browser_version(&mut record)?;
+            }
             guardian::ensure(&record, true)?;
             event(
                 &mut record,
@@ -180,15 +181,6 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
             );
             save(&record)?;
         }
-        "exit_prepare" => {
-            let result = management::app_action(&record, "stop", "", input["force"] == true)?;
-            if result["stopped"] != true {
-                return Ok(result.to_string());
-            }
-            management::app_action(&record, "shutdown", "", false)?;
-            guardian::stop(&record)?;
-            return Ok(json!({"stopped":true,"remaining":[]}).to_string());
-        }
         "browser_details" => {
             return Ok(management::observe(&record, "read_browser")?.to_string());
         }
@@ -217,10 +209,16 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
                 "已备份当前正式基线并暂停受管应用，开始准备候选运行环境",
                 "info",
             );
-            save(&record)?;
+            if let Err(error) = save(&record) {
+                let mut original = record.clone();
+                original["reconfiguration"] = Value::Null;
+                return Err(match management::resume(&original) {
+                    Ok(()) => error,
+                    Err(resume) => format!("{error}；原环境恢复启动失败：{resume}"),
+                });
+            }
         }
         "reconfigure_cancel" => {
-            management::observe(&record, "unlock_apps")?;
             management::cancel(&mut record)?;
             event(
                 &mut record,
@@ -228,7 +226,45 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
                 "info",
             );
             save(&record)?;
-            guardian::ensure(&record, false)?;
+            if let Err(error) = management::resume(&record) {
+                event(&mut record, &format!("原运行环境已恢复，启动入口待复验：{error}"), "warning");
+                save(&record)?;
+            }
+        }
+        "migration_requirements" => {
+            if !migration::is_to_native(&record) {
+                return Err("没有虚拟机切换到本机的任务".into());
+            }
+            return Ok(migration::detect_browser(&record)?.to_string());
+        }
+        "migration_backup" | "migration_node" | "migration_restore" | "migration_verify" | "migration_login" | "migration_login_confirm" => {
+            if !migration::is_to_native(&record) {
+                return Err("没有虚拟机切换到本机的任务".into());
+            }
+            match action.as_str() {
+                "migration_backup" => {
+                    if !record["reconfiguration"]["migration"].is_null() {
+                        return Ok(record.to_string());
+                    }
+                    management::observe(&record, "pause_apps")?;
+                    let evidence = migration::create_backup(&record)?;
+                    record["reconfiguration"]["migration"] = evidence;
+                }
+                "migration_node" => migration::select(
+                    &mut record,
+                    input["id"].as_str().ok_or("缺少目标节点")?,
+                )?,
+                "migration_restore" => migration::restore(&mut record)?,
+                "migration_verify" => {
+                    migration::invalidate_verification(&mut record);
+                    save(&record)?;
+                    migration::verify(&mut record)?;
+                }
+                "migration_login" => migration::open_login(&mut record)?,
+                "migration_login_confirm" => migration::confirm_login(&mut record)?,
+                _ => unreachable!(),
+            }
+            save(&record)?;
         }
         "refresh_browser" => {
             let details = management::observe(&record, "read_browser")?;

@@ -63,6 +63,15 @@ test('offline, failed, missing and drifted current evidence never unlocks the wo
   }
 });
 
+test('a measured exit rotation permits entry while independent connection failures still block', async () => {
+  const f = fixture();
+  Object.assign(f.details, { exitIp: '192.0.2.8', exitCountryCode: 'JP' });
+  f.details.checks[0].status = 'pending';
+  assert.equal(await startWorkspace(f.environment, f.workbench, () => {}), f.record);
+  f.details.checks[1].status = 'failed';
+  await assert.rejects(startWorkspace(f.environment, f.workbench, () => {}), /DNS/);
+});
+
 test('fresh workspace observation is required even after connection succeeds', async () => {
   for (const observation of [null, {error:'snapshot failed'}]) {
     const f = fixture(); f.record.observation = observation;
@@ -82,4 +91,17 @@ test('an offline snapshot or unconfirmed Native Runtime blocks entry', async () 
   f.record.observation.environment = f.details;
   f.record.observation.runtime = {ready:true, confirmed:false};
   await assert.rejects(startWorkspace(f.environment, f.workbench, () => {}), /正式基线不一致/);
+});
+
+test('malformed checks report a recoverable error and never unlock the workspace', async () => {
+  for (const checks of [{}, null, undefined, 'invalid']) {
+    const f = fixture();
+    f.details.checks = checks;
+    const stages = [];
+    await assert.rejects(
+      startWorkspace(f.environment, f.workbench, stage => stages.push(stage)),
+      /检测结果格式无效/,
+    );
+    assert.equal(stages.at(-1), 'connection');
+  }
 });

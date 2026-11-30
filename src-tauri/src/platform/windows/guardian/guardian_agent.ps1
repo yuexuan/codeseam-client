@@ -1,5 +1,6 @@
 param($Config, [string]$Root)
 $ErrorActionPreference = 'Stop'
+# DESKTOP_INVENTORY
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 # 在选定 Runtime 内运行，不依赖 WebView 或宿主机界面。
 function Write-GuardianJson([string]$Path, $Value) {
@@ -22,13 +23,12 @@ function Test-GuardianIdentity([string]$Path, [string]$Kind) {
     return [bool]$script:identityCache[$key]
 }
 function Get-GuardianProcesses($All, [string]$ProfilePath) {
-    $desktopPattern = '\\AnthropicClaude\\|\\claude\\app-|\\WindowsApps\\Anthropic'
     $profilePattern = '(?i)--user-data-dir(?:=|\s+)"?' + [regex]::Escape($ProfilePath) + '(?:"|\s|$)'
     $identified = @{}
     foreach ($p in $All) {
         $kind = $null
         if ($p.Name -ieq 'claude.exe' -and $p.ExecutablePath) {
-            if ($p.ExecutablePath -match $desktopPattern) { $kind = 'desktop' }
+            if (Test-ClaudeDesktopPath $p.ExecutablePath) { $kind = 'desktop' }
             elseif ($p.ExecutablePath -match '\\\.local\\|\\claude-code\\|\\npm\\') { $kind = 'code' }
         } elseif ($p.Name -ieq 'node.exe' -and $p.CommandLine -match '[\\/]@anthropic-ai[\\/]claude-code[\\/](cli\.js|bin[\\/])') {
             $kind = 'code'
@@ -98,13 +98,15 @@ function Test-GuardianRule([string]$Path, [string[]]$Interfaces) {
     return $rule.Enabled -eq 'True' -and $rule.Action -eq 'Block' -and $rule.Direction -eq 'Outbound'
 }
 function Get-GuardianHealth($Settings, $Manifest, [bool]$Deep) {
-    $checks = @(); $ip = $null
+    $checks = @(); $ip = $null; $country = $null
     if ($Settings.virtualRuntime) {
         if ($Settings.networkConfigHash -and (Get-FileHash -LiteralPath 'C:\ProgramData\CodeSeam\Network\config.json' -Algorithm SHA256).Hash -ne $Settings.networkConfigHash) { throw '受管代理配置文件已变化，未覆盖外部冲突' }
         if (@(Get-NetFirewallProfile | Where-Object { !$_.Enabled }).Count) { throw 'Windows 防火墙已停用' }
         if ((Get-ScheduledTask -TaskName 'CodeSeam-Network' -ErrorAction Stop).State -ne 'Running' -or (Get-NetAdapter -Name 'CodeSeam-TUN' -ErrorAction Stop).Status -ne 'Up') { throw 'Guest 代理或 TUN 已停止' }
         if (@(Get-NetAdapterBinding -ComponentID ms_tcpip6 | Where-Object Enabled).Count) { throw 'Guest IPv6 策略已变化' }
-        $dns = @(Get-NetAdapter | Where-Object Status -eq Up | Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses.Count })
+        $dns = @(Get-NetAdapter | Where-Object Status -eq Up | ForEach-Object {
+            Get-DnsClientServerAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction Stop
+        } | Where-Object { $_.ServerAddresses.Count })
         if (!$dns.Count -or @($dns | Where-Object { @($_.ServerAddresses | Where-Object { $_ -ne '198.18.0.2' }).Count }).Count) { throw 'Guest DNS 已偏离受管路径' }
         $udp = Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CodeSeam-Block-UDP' -ErrorAction Stop
         if ($udp.Enabled -ne 'True' -or $udp.Action -ne 'Block' -or $udp.Direction -ne 'Outbound') { throw 'Guest UDP 规则失效' }
@@ -116,18 +118,13 @@ function Get-GuardianHealth($Settings, $Manifest, [bool]$Deep) {
     if ((Get-Item -LiteralPath $Manifest.executable -ErrorAction Stop).VersionInfo.ProductVersion -ne $Settings.profile.version) { throw '专用浏览器版本已变化，请重新验证当前环境并确认基线' }
     $checks += @{id='browser';status='satisfied';label='配置一致';value='专用 Profile、时区与节点配置一致'}
     if ($Deep -and $Settings.virtualRuntime) {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $trace=$null; $lastError=$null
-        foreach ($endpoint in @('https://www.cloudflare.com/cdn-cgi/trace','https://speed.cloudflare.com/cdn-cgi/trace')) {
-            try { $trace=(Invoke-WebRequest -Uri $endpoint -UseBasicParsing -TimeoutSec 8).Content; break } catch { $lastError=$_.Exception.Message }
-        }
-        if (!$trace) { throw ('出口暂时无法复验，已暂停应用：' + $lastError) }
-        $lines = @($trace -split "`n" | Where-Object { $_.StartsWith('ip=') })
-        if ($lines.Count -ne 1) { throw '出口观测缺少唯一 IP' }
-        $ip = $lines[0].Substring(3).Trim(); [Net.IPAddress]::Parse($ip) | Out-Null
-        if ($ip -ne $Settings.profile.verification.exitIp) { throw ('公网出口已变化：' + $ip + '，需要恢复原节点并重新确认账号') }
+        # EXIT_TRACE_HELPER
+        $exit = Get-CodeSeamExitTrace 8
+        $ip = $exit.ip
+        $country = $exit.country
+        if (!$country -and $ip -ne $Settings.profile.verification.exitIp) { throw [TimeoutException]::new('出口 IP 已变化，尚未取得有效的国家信息，将自动复验') }
     }
-    return @{checks=$checks;exitIp=$ip}
+    return @{checks=$checks;exitIp=$ip;exitCountryCode=$country}
 }
 function Test-GuardianExternalNetwork {
     try {
@@ -139,10 +136,10 @@ function Test-GuardianExternalNetwork {
 function Invoke-GuardianAgent($Settings, [string]$AgentRoot, [switch]$Once) {
     $statusPath = Join-Path $AgentRoot 'status.json'
     $prior = try { Get-Content -LiteralPath $statusPath -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
-    $locked = $null; $exitIp=$null; $verifiedAt=$null; $lastDeep=[DateTime]::MinValue; $hasVerified=$false; $stableSince=$null; $startupDeadline=[DateTime]::UtcNow.AddSeconds(60)
+    $locked = $null; $country=$null; $exitIp=$null; $verifiedAt=$null; $lastDeep=[DateTime]::MinValue; $hasVerified=$false; $stableSince=$null; $startupDeadline=[DateTime]::UtcNow.AddSeconds(60)
     if ($prior -and $prior.generation -eq $Settings.generation -and (!$Settings.recover -or $prior.recoveryApplied -eq $Settings.recoveryToken)) { $locked=$prior.lockReason }
     do {
-        $at=[DateTime]::UtcNow; $identified=@{}; $checks=@(); $processes=@{}; $manifest=$null; $coverage=@{}; $all=@(); $healthy=$false; $pendingReason=$null
+        $at=[DateTime]::UtcNow; $identified=@{}; $checks=@(); $processes=@{}; $manifest=$null; $coverage=@{}; $all=@(); $healthy=$false; $pendingReason=$null; $retryExitProbe=$false
         try {
             $all = @(Get-CimInstance Win32_Process)
             $identified = Get-GuardianProcesses $all $Settings.profile.profilePath
@@ -154,17 +151,20 @@ function Invoke-GuardianAgent($Settings, [string]$AgentRoot, [switch]$Once) {
             foreach ($path in @($paths | Where-Object { $_ } | Select-Object -Unique)) {
                 $coverage[$path] = $Settings.virtualRuntime -and (Test-GuardianRule $path $interfaces)
             }
-            if ($Settings.virtualRuntime -and [DateTime]::UtcNow -lt $startupDeadline -and !$locked -and (Get-ScheduledTask -TaskName 'CodeSeam-Network').State -eq 'Running') {
+            if ($Settings.virtualRuntime -and !$locked -and (Get-ScheduledTask -TaskName 'CodeSeam-Network').State -eq 'Running') {
                 $tun=Get-NetAdapter -Name 'CodeSeam-TUN' -ErrorAction SilentlyContinue
                 if ($tun -and $tun.Status -eq 'Up') {
                     Get-NetAdapterBinding -Name 'CodeSeam-TUN' -ComponentID ms_tcpip6 | Where-Object Enabled | Disable-NetAdapterBinding | Out-Null
-                    Set-DnsClientServerAddress -InterfaceIndex $tun.ifIndex -ServerAddresses '198.18.0.2'
+                    $servers=@((Get-DnsClientServerAddress -InterfaceIndex $tun.ifIndex -AddressFamily IPv4 -ErrorAction Stop).ServerAddresses)
+                    if ($servers.Count -ne 1 -or $servers[0] -ne '198.18.0.2') {
+                        Set-DnsClientServerAddress -InterfaceIndex $tun.ifIndex -ServerAddresses '198.18.0.2' -ErrorAction Stop
+                    }
                 }
             }
             $deep = !$locked -and ($at - $lastDeep).TotalSeconds -ge 60
             $health = Get-GuardianHealth $Settings $manifest $deep
             $checks=$health.checks
-            if ($health.exitIp) { $exitIp=$health.exitIp; $verifiedAt=$at.ToString('o') }
+            if ($health.exitIp) { $exitIp=$health.exitIp; $country=$health.exitCountryCode; $verifiedAt=$at.ToString('o') }
             if ($deep) { $lastDeep=$at }
             if (@($identified.Values | Where-Object { !$_.trusted -or !$coverage[$_.process.ExecutablePath] }).Count -and $Settings.virtualRuntime) { throw '存在身份待确认、共享解释器或无法覆盖的 Claude 子进程，已锁定新启动' }
             if (!$stableSince) { $stableSince=[DateTime]::UtcNow }
@@ -176,11 +176,17 @@ function Invoke-GuardianAgent($Settings, [string]$AgentRoot, [switch]$Once) {
             $starting=[DateTime]::UtcNow -lt $startupDeadline
             $waitingForStart=!$hasVerified -and $_.Exception.Message -match '代理或 TUN 已停止|No MSFT_NetAdapter|找不到.*CodeSeam-TUN'
             $ownTunRebinding=$_.Exception.Message -match 'Guest DNS 已偏离|Guest IPv6 策略已变化' -and (Test-GuardianExternalNetwork)
-            if (!$locked -and $starting -and ($waitingForStart -or $ownTunRebinding)) { $pendingReason='Guest 受管网卡正在连接并复验，应用启动已暂停'; $stableSince=$null }
-            elseif (!$locked) { $locked=$_.Exception.Message }
+            if (!$locked -and $_.Exception -is [TimeoutException]) {
+                $pendingReason=$_.Exception.Message
+                $exitIp=$null; $verifiedAt=$null; $stableSince=$null; $hasVerified=$false
+                $lastDeep=[DateTime]::MinValue
+                $retryExitProbe=$true
+            }
+            elseif (!$locked -and $starting -and ($waitingForStart -or $ownTunRebinding)) { $pendingReason='Guest 受管网卡正在连接并复验，应用启动已暂停'; $stableSince=$null }
+            elseif (!$locked) { $locked=$_.Exception.Message; $exitIp=$null; $verifiedAt=$null }
             try { $null=Set-GuardianProfileLock $Settings.profile $true } catch {}
         }
-        if ($locked -and $Settings.virtualRuntime) {
+        if (($locked -or $retryExitProbe) -and $Settings.virtualRuntime) {
             try { $null=Stop-GuardianProcesses $identified } catch { $locked += '；进程关闭未完成：' + $_.Exception.Message }
             # 执行策略后重新扫描，已退出的进程不得保留正常状态。
             $identified = Get-GuardianProcesses @(Get-CimInstance Win32_Process) $Settings.profile.profilePath
@@ -196,13 +202,17 @@ function Invoke-GuardianAgent($Settings, [string]$AgentRoot, [switch]$Once) {
             $installed = switch ($kind) {
                 'web' { $true }
                 'code' { (Test-Path -LiteralPath (Join-Path $desktopHome '.local\bin\claude.exe')) -or (Test-Path -LiteralPath (Join-Path $desktopHome 'AppData\Roaming\npm\claude.cmd')) }
-                'desktop' { Test-Path -LiteralPath (Join-Path $desktopHome 'AppData\Local\AnthropicClaude') }
+                'desktop' { if (!$desktopCheckedAt -or ($at - $desktopCheckedAt).TotalSeconds -ge 30) {
+                    try { $desktopInstalled=[bool](Get-ClaudeDesktopInstall $desktopHome) } catch { $desktopInstalled=$null }
+                    $desktopCheckedAt=$at
+                }
+                $desktopInstalled }
             }
             $covered = !$locked -and $entries.Count -gt 0 -and @($details | Where-Object { !$_.covered }).Count -eq 0
-            $processes[$kind]=@{count=$roots.Count; installed=($installed -or $roots.Count -gt 0); protection=$(if ($covered) {'covered'} elseif ($entries.Count) {'uncovered'} else {'idle'}); instances=$details}
+            $processes[$kind]=@{count=$roots.Count; installed=$(if ($roots.Count) { $true } else { $installed }); protection=$(if ($covered) {'covered'} elseif ($entries.Count) {'uncovered'} else {'idle'}); instances=$details}
         }
         $state = if ($locked) {'locked'} elseif (!$healthy) {'unknown'} elseif (!$Settings.virtualRuntime) {'limited'} else {'monitoring'}
-        $result=@{at=[DateTime]::UtcNow.ToString('o');generation=$Settings.generation;recoveryApplied=$Settings.recoveryToken;online=$true;state=$state;lockReason=$locked;exitIp=$exitIp;verifiedAt=$verifiedAt;checks=$checks;processes=$processes;error=$(if ($locked) {$locked} else {$pendingReason});limitation=$(if (!$Settings.virtualRuntime) {'本机进程网络隔离尚无完整证据，不能声明已受保护'} else {$null})}
+        $result=@{at=[DateTime]::UtcNow.ToString('o');generation=$Settings.generation;recoveryApplied=$Settings.recoveryToken;online=$true;state=$state;lockReason=$locked;exitIp=$exitIp;exitCountryCode=$(if ($exitIp) {$country});verifiedAt=$verifiedAt;checks=$checks;processes=$processes;error=$(if ($locked) {$locked} else {$pendingReason});limitation=$(if (!$Settings.virtualRuntime) {'本机进程网络隔离尚无完整证据，不能声明已受保护'} else {$null})}
         Write-GuardianJson $statusPath $result
         if ($Once) { return $result }
         Start-Sleep -Seconds 3

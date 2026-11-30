@@ -1,6 +1,6 @@
 import { commands, type Status } from '../../bindings/commands';
 import { call } from '../../core/ipc/call';
-import type { WorkbenchRecord } from '../workbench';
+import type { RuntimeMigration, WorkbenchRecord } from '../workbench';
 import type { NodesService } from '../nodes';
 import { baselineNode, nodeAvailability } from '../nodes/model';
 
@@ -20,6 +20,7 @@ export interface EnvironmentDetails {
   disk: number | null;
   diskAvailable: number | null;
   exitIp: string | null;
+  exitCountryCode?: string | null;
   checks: { id: string; value: string; status: Status; label: string }[];
   error: string | null;
 }
@@ -32,7 +33,11 @@ export interface RuntimeEnvironmentService {
   switchNode(id: string): Promise<WorkbenchRecord>;
   begin(virtualRuntime: boolean): Promise<WorkbenchRecord>;
   cancel(): Promise<WorkbenchRecord>;
+  migrate(action: MigrationAction, id?: string): Promise<WorkbenchRecord>;
+  migrationRequirements(): Promise<{ browser: string; installed: boolean }>;
 }
+export type MigrationAction =
+  'backup' | 'node' | 'restore' | 'verify' | 'login' | 'login_confirm';
 async function operation<T>(action: string, payload: object = {}): Promise<T> {
   return call('workbench_operation', async () => {
     const result = await commands.workbenchOperation(
@@ -52,6 +57,8 @@ export const nativeRuntimeEnvironment: RuntimeEnvironmentService = {
   switchNode: (id) => operation('node_switch', { id }),
   begin: (virtualRuntime) => operation('reconfigure_begin', { virtualRuntime }),
   cancel: () => operation('reconfigure_cancel'),
+  migrate: (action, id) => operation(`migration_${action}`, { id }),
+  migrationRequirements: () => operation('migration_requirements'),
 };
 
 export function createRuntimeEnvironmentPreview(
@@ -63,13 +70,23 @@ export function createRuntimeEnvironmentPreview(
   let stopped = false;
   let attempts = 0;
   let nodeRepaired = false;
+  const previewBackup = (browser: string): RuntimeMigration => ({
+    id: 'preview',
+    browser,
+    counts: { browser: 42, code: 8, desktop: 3 },
+  });
   const update = async (virtualRuntime?: boolean) => {
     const record = await readRecord();
     if (!record) throw new Error('请先完成初始化');
     if (scenario === 'switch-error')
       throw new Error('备份未完成，当前正式环境已保留，请重试。');
+    if (virtualRuntime === undefined && record.reconfiguration?.migration) {
+      const original = record.baseline.profile.nodeId;
+      if (original) await nodes?.select(original);
+    }
     const updated = {
       ...record,
+      nodeCountry: record.nodeCountry ?? { code: 'sg', region: '新加坡' },
       reconfiguration:
         virtualRuntime === undefined
           ? null
@@ -77,6 +94,10 @@ export function createRuntimeEnvironmentPreview(
               virtualRuntime,
               startedAt: new Date().toISOString(),
               backup: '开发预览：未创建真实备份',
+              migration:
+                record.virtualRuntime && !virtualRuntime
+                  ? previewBackup(record.baseline.profile.browserId)
+                  : undefined,
             },
     };
     sessionStorage.setItem(
@@ -86,6 +107,32 @@ export function createRuntimeEnvironmentPreview(
     return updated;
   };
   return {
+    async migrationRequirements() {
+      return { browser: 'edge', installed: true };
+    },
+    async migrate(action, id) {
+      const record = await readRecord();
+      if (!record?.reconfiguration) throw new Error('没有待处理的切换任务');
+      const migration =
+        record.reconfiguration.migration ??
+        previewBackup(record.baseline.profile.browserId);
+      if (action === 'node' && id) {
+        await nodes?.select(id);
+        migration.nodeId = id;
+      } else if (action === 'restore') migration.restored = true;
+      else if (action === 'verify') {
+        migration.verified = true;
+        migration.loginOpened = false;
+        migration.loginConfirmed = false;
+      } else if (action === 'login') migration.loginOpened = true;
+      else if (action === 'login_confirm') migration.loginConfirmed = true;
+      record.reconfiguration.migration = migration;
+      sessionStorage.setItem(
+        `codeseam-preview-workbench-${scenario}`,
+        JSON.stringify(record),
+      );
+      return record;
+    },
     async switchNode(id) {
       if (!nodes) throw new Error('节点服务不可用');
       const record = await readRecord();
@@ -97,7 +144,7 @@ export function createRuntimeEnvironmentPreview(
         !node ||
         !nodeAvailability(node, current?.countryCode ?? null).selectable
       )
-        throw new Error('仅可切换到测试通过的同国家节点');
+        throw new Error('请先完成目标节点的出口检测');
       await nodes.select(id);
       const updated = await this.repairNode();
       updated.baseline.profile = {
@@ -111,6 +158,7 @@ export function createRuntimeEnvironmentPreview(
             }
           : undefined,
       };
+      updated.nodeCountry = { code: node.countryCode, region: node.region };
       if (updated.runtime) updated.runtime = { ...updated.runtime, node };
       sessionStorage.setItem(
         `codeseam-preview-workbench-${scenario}`,

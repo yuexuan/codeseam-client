@@ -1,6 +1,7 @@
 //! 日常状态观察和单一候选运行环境；仅在最终校验通过后提交。
 use crate::infrastructure::vault;
 use serde_json::{json, Value};
+use super::migration;
 
 pub(crate) use crate::platform::guardian::app_action;
 
@@ -73,21 +74,50 @@ pub fn begin(record: &mut Value, input: &Value) -> Result<(), String> {
         "workbench-v1.dpapi",
         "runtime-v1.dpapi",
         "virtual-node-v1.dpapi",
+        "proxy-nodes-v1.dpapi",
+        "preferences-v1.dpapi",
     ] {
         if let Some(bytes) = vault::read(name)? {
             vault::save(&format!("{backup}/{name}"), &bytes)?;
         }
     }
-    observe(record, "pause_apps")?;
+    let payload = if record["virtualRuntime"] == true && !target {
+        match observe(record, "pause_apps").and_then(|_| migration::create_backup(record)) {
+            Ok(payload) => payload,
+            Err(error) => {
+                return match resume(record) {
+                    Ok(()) => Err(error),
+                    Err(resume_error) => Err(format!("{error}；原环境恢复启动失败：{resume_error}")),
+                };
+            }
+        }
+    } else {
+        observe(record, "pause_apps")?;
+        Value::Null
+    };
     record["reconfiguration"] = json!({"virtualRuntime":target,"startedAt":now(),"backup":backup});
+    if !payload.is_null() {
+        record["reconfiguration"]["migration"] = payload;
+    }
     Ok(())
 }
+
+pub(crate) fn resume(record: &Value) -> Result<(), String> {
+    observe(record, "unlock_apps")?;
+    crate::application::guardian::ensure(record, false)
+}
+
 pub fn cancel(record: &mut Value) -> Result<(), String> {
     let backup = record["reconfiguration"]["backup"]
         .as_str()
         .ok_or("没有待取消的运行环境任务")?;
-    // 准备期间仅可修改 Native 确认检查点。
-    // Guest 虚拟机和配置数据保持原位，绝不复制到目标环境。
+    if migration::is_to_native(record) {
+        migration::close_candidate(record)?;
+        migration::rollback_apps(record)?;
+        if let Some(id) = record["baseline"]["profile"]["nodeId"].as_str() {
+            crate::application::nodes::select(id.to_string())?;
+        }
+    }
     if let Some(bytes) = vault::read(&format!("{backup}/runtime-v1.dpapi"))? {
         vault::save("runtime-v1.dpapi", &bytes)?;
     } else {

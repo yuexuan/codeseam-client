@@ -10,9 +10,15 @@ $vmId = [guid]::NewGuid().ToString()
 $request = @{action='start';config=@{profile=@{runtimeId=$vmId}}}
 $script:state = 'Off'
 $script:starts = 0; $script:resumes = 0; $script:closed = 0; $script:waits = 0; $script:probes = 0
-function Get-VM { param($Id,$ErrorAction) if ([string]$Id -ne $vmId) { throw 'Wrong VM' }; @{Name='Fixture';State=$script:state} }
+function Get-VM { param($Id,$ErrorAction) if ([string]$Id -ne $vmId) { throw 'Wrong VM' }; @{Id=$Id;Name='Fixture';State=$script:state} }
 function Start-VM { param($VM,$ErrorAction) $script:starts++; $script:state='Running' }
 function Resume-VM { param($VM,$ErrorAction) $script:resumes++; $script:state='Running' }
+function Open-GuestConsole {
+    param($Id)
+    if ($Id -ne $vmId -or $script:state -ne 'Running') { throw 'Unexpected console target or state' }
+    $script:consoleOpens++
+    return 123
+}
 function Import-Clixml { param($LiteralPath) 'fixture credential' }
 function New-PSSession { param($VMId,$Credential,$ErrorAction) if ($VMId -ne $vmId) { throw 'Wrong session VM' }; 'fixture session' }
 function Remove-PSSession { param($Session) $script:closed++ }
@@ -22,7 +28,9 @@ function Start-Sleep { param($Seconds) $script:waits++ }
 try {
     foreach ($state in @('Off','Saved','Paused','Running')) {
         $script:state = $state
+        $script:consoleOpens = 0
         $result = & ([scriptblock]::Create($body)) | ConvertFrom-Json
+        if ($script:consoleOpens -ne 1) { throw "Expected startup to show the $state VM console once" }
         if (!$result.ready -or $result.state -ne 'Running') { throw "Failed to restore $state VM" }
     }
     if ($script:starts -ne 2 -or $script:resumes -ne 1 -or $script:closed -ne 5 -or $script:waits -ne 1) { throw 'Startup must reuse running VMs, wait for the desktop and close every session' }
@@ -39,6 +47,34 @@ try {
     if ($script:stops -ne 2) { throw 'An already stopped VM should not receive another shutdown' }
     $script:state='Saved'
     try { $null=& ([scriptblock]::Create($body)); throw 'Accepted shutdown of a saved VM' } catch { if ($_.Exception.Message -notlike '*Saved*') { throw } }
+    $request.action='exit_apps'
+    $request.config.script='fixture guest stop'
+    $script:remaining=@(@{id=17;app='desktop'})
+    function Invoke-Command { param($VMId,$Credential,$ScriptBlock,$ErrorAction)
+        if ($VMId -ne $request.config.profile.runtimeId) { throw 'Exit targeted another VM' }
+        return @{stopped=(!$script:remaining.Count);remaining=$script:remaining}
+    }
+    function Find-GuestConsole { param($VmId) if ($VmId -ne $request.config.profile.runtimeId) { throw 'Wrong console' } }
+    $script:state='Running'
+    $result=& ([scriptblock]::Create($body)) | ConvertFrom-Json
+    if ($result.stopped -or $result.remaining[0].id -ne 17 -or $script:stops -ne 2) { throw 'Pending apps must prevent shutdown' }
+    $script:remaining=@()
+    foreach ($state in @('Paused','Running','Off','Saved')) {
+        $request.action='exit_apps'
+        $script:state=$state
+        $stopsBefore=$script:stops
+        $result=& ([scriptblock]::Create($body)) | ConvertFrom-Json
+        if (!$result.stopped -or $script:stops -ne $stopsBefore) { throw 'The apps stage must not shut down the VM before runtime progress is reported' }
+        $request.action='exit_runtime'
+        $result=& ([scriptblock]::Create($body)) | ConvertFrom-Json
+        if (!$result.stopped -or $result.state -notin @('Off','Saved')) { throw "Full exit failed for $state" }
+    }
+    if ($script:stops -ne 4) { throw 'Full exit must only shut down active VMs' }
+    $script:state='Running'
+    function Stop-VM { throw 'fixture shutdown failed' }
+    try { $null=& ([scriptblock]::Create($body)); throw 'Accepted a failed shutdown' } catch { if ($_.Exception.Message -ne 'fixture shutdown failed') { throw } }
+    $script:state='Starting'
+    try { $null=& ([scriptblock]::Create($body)); throw 'Accepted a transitioning VM as stopped' } catch { if ($_.Exception.Message -notlike '*虚拟机尚未停止*') { throw } }
     $request.action='start'; $script:state='Running'
     $request.config.profile.runtimeId = [guid]::NewGuid().ToString()
     try { $null = & ([scriptblock]::Create($body)); throw 'Accepted another VM' } catch { if ($_.Exception.Message -notlike '*正式 Runtime 不一致*') { throw } }
@@ -50,7 +86,7 @@ try {
     try { $null = & ([scriptblock]::Create($body)); throw 'Accepted failed Guest readiness' } catch { if ($_.Exception.Message -ne 'Fixture timeout') { throw } }
     if ($script:closed -ne $closedBefore + 1) { throw 'A failed readiness probe leaked its session' }
     if ((Get-Content -LiteralPath $recordPath -Raw) -ne $before) { throw 'Startup modified the formal VM checkpoint' }
-    $processBody = [IO.File]::ReadAllText((Join-Path $source 'runtime/workbench.ps1'))
+    $processBody = [IO.File]::ReadAllText((Join-Path $source 'runtime/workbench.ps1')).Replace('# DESKTOP_INVENTORY',[IO.File]::ReadAllText((Join-Path $source 'claude_desktop.ps1')))
     $profilePath = 'C:\Users\CodeSeam\AppData\Local\CodeSeam\Browser\guest\edge\User Data'
     function Get-CimInstance {
         param($ClassName,$Filter)

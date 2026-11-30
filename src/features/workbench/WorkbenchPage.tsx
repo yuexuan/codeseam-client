@@ -2,6 +2,10 @@ import { Select } from '../../components/ui/Select';
 import { PanelTitle } from '../../components/layout/PanelTitle';
 import { RuntimeIdentity } from '../../components/business/RuntimeIdentity';
 import { useState } from 'react';
+import {
+  countryAdviceKey,
+  countryChangeAdvice,
+} from '../../services/nodes/model';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   Activity,
@@ -21,9 +25,9 @@ import { DetailDialog } from '../../components/ui/DetailDialog';
 import { Button } from '../../components/ui/Button';
 import { formatTime, type WorkbenchRecord } from '../../services/workbench';
 import type { WorkbenchModel } from './useWorkbench';
-import webIcon from '../../assets/claude-web.png';
-import codeIcon from '../../assets/claude-code.png';
-import desktopIcon from '../../assets/claude-desktop.png';
+import webIcon from '../../assets/claude-web.svg';
+import codeIcon from '../../assets/claude-code.svg';
+import desktopIcon from '../../assets/claude-desktop.svg';
 import styles from './WorkbenchPage.module.css';
 const apps = [
   { id: 'web' as const, name: 'Claude Web', image: webIcon },
@@ -51,7 +55,6 @@ export function WorkbenchPage({
     exitIp,
     nodeName,
     same,
-    error,
     processes,
     counts,
     environmentTitle,
@@ -64,6 +67,23 @@ export function WorkbenchPage({
     canLaunch,
     offline,
   } = model;
+  const observedCountry = record.virtualRuntime
+    ? observation?.environment?.online && observation.environment.exitIp
+      ? observation.environment.exitCountryCode
+      : null
+    : current?.checks.some(
+          (check) => check.id === 'exit' && check.status === 'satisfied',
+        )
+      ? current.node.countryCode
+      : null;
+  const baselineCountry =
+    record.nodeCountry?.code ?? record.runtime?.node.countryCode;
+  const advice =
+    countryChangeAdvice(baselineCountry, observedCountry) ??
+    countryChangeAdvice(record.previousBaseline?.countryCode, baselineCountry);
+  const adviceKey = advice ? countryAdviceKey(record, advice) : '';
+  const [dismissed, setDismissed] = useState('');
+  const versionChanged = guardian?.error?.includes('浏览器版本已变化') ?? false;
   return (
     <>
       <WorkspaceHeader title="工作台">
@@ -75,11 +95,6 @@ export function WorkbenchPage({
           onNode={() => setDetail('节点与代理')}
         />
       </WorkspaceHeader>
-      {error && (
-        <p role="alert" className={styles.error}>
-          {error}
-        </p>
-      )}
       <WorkspacePanel className={styles.statusBar}>
         <div>
           <Monitor size={36} />
@@ -100,7 +115,7 @@ export function WorkbenchPage({
           <span>
             {guardian?.error ||
               guardian?.limitation ||
-              '后台持续监控运行环境与进程'}
+              (canLaunch ? '持续监控运行环境' : '等待当前运行环境的检测结果')}
           </span>
           <button
             className={styles.iconButton}
@@ -116,93 +131,117 @@ export function WorkbenchPage({
       <WorkspacePanel className={styles.apps}>
         <PanelTitle className={styles.sectionTitle}>Claude 应用</PanelTitle>
         <div className={styles.appGrid}>
-          {apps.map(({ id, name, image }) => (
-            <div key={id} className={styles.app}>
-              <img className={styles.appIcon} src={image} alt="" />
-              <div className={styles.appName}>
-                <strong>{name}</strong>
-                <span>
-                  <i
-                    className={
-                      canLaunch && processes?.[id].protection === 'covered'
-                        ? styles.readyDot
-                        : ''
-                    }
-                  />
-                  {state(id)}
-                </span>
-              </div>
-              <div className={styles.actionWrap}>
-                <div
-                  className={`${styles.split} ${id === 'web' ? styles.primary : ''}`}
-                >
-                  <button
-                    disabled={
-                      control.isPending ||
-                      open.isPending ||
-                      (!processes?.[id].count && !canLaunch)
-                    }
-                    onClick={() =>
-                      processes && !processes[id].installed && id !== 'web'
-                        ? open.mutate(id)
-                        : control.mutate({
-                            app: id,
-                            action: processes?.[id].count ? 'stop' : 'start',
-                          })
-                    }
-                  >
-                    {control.isPending && control.variables.app === id
-                      ? '处理中…'
-                      : processes?.[id].count
-                        ? '停止'
-                        : id === 'web'
-                          ? '打开'
-                          : processes?.[id].installed
-                            ? '启动'
-                            : '去安装'}
-                  </button>
-                  <button
-                    aria-label={`${name} 更多操作`}
-                    aria-expanded={menu === id}
-                    onClick={() => setMenu(menu === id ? '' : id)}
-                  >
-                    <ChevronDown size={17} />
-                  </button>
+          {apps.map(({ id, name, image }) => {
+            const app = processes?.[id];
+            const running = !!app?.count;
+            const repair = id === 'web' && guardian?.state === 'locked';
+            const stop = id !== 'web' && running;
+            const known = app?.installed != null;
+            const pending =
+              control.isPending || open.isPending || recover.isPending;
+            let label = '待检测';
+            if (repair) label = '复验';
+            else if (stop) label = '停止';
+            else if (id === 'web') label = '打开';
+            else if (known) label = app.installed ? '启动' : '去安装';
+            function activate() {
+              if (repair) setDetail('恢复 Guardian');
+              else if (id === 'web' || (!stop && !app?.installed))
+                open.mutate(id);
+              else control.mutate({ app: id, action: stop ? 'stop' : 'start' });
+            }
+            return (
+              <div key={id} className={styles.app}>
+                <img
+                  data-app={id}
+                  className={styles.appIcon}
+                  src={image}
+                  alt=""
+                />
+                <div className={styles.appName}>
+                  <strong>{name}</strong>
+                  <span>
+                    <i
+                      className={
+                        canLaunch &&
+                        (id === 'web' ||
+                          processes?.[id].protection === 'covered')
+                          ? styles.readyDot
+                          : ''
+                      }
+                    />
+                    {state(id)}
+                  </span>
                 </div>
-                {menu === id && (
-                  <div className={styles.menu}>
+                <div className={styles.actionWrap}>
+                  <div
+                    className={`${styles.split} ${id === 'web' ? styles.primary : ''}`}
+                  >
                     <button
-                      onClick={() => {
-                        setDetail(name);
-                        setMenu('');
-                      }}
+                      disabled={
+                        pending || (!repair && !stop && (!known || !canLaunch))
+                      }
+                      onClick={activate}
                     >
-                      查看详情
+                      {(control.isPending && control.variables.app === id) ||
+                      (open.isPending && open.variables === id)
+                        ? '处理中…'
+                        : label}
                     </button>
                     <button
-                      disabled={refresh.isPending}
-                      onClick={() => {
-                        refresh.mutate();
-                        setMenu('');
-                      }}
+                      aria-label={`${name} 更多操作`}
+                      aria-expanded={menu === id}
+                      onClick={() => setMenu(menu === id ? '' : id)}
                     >
-                      重新检测
+                      <ChevronDown size={17} />
                     </button>
-                    {id === 'web' && (
+                  </div>
+                  {menu === id && (
+                    <div className={styles.menu}>
                       <button
                         onClick={() => {
-                          setDetail('专用浏览器');
+                          setDetail(name);
                           setMenu('');
                         }}
                       >
-                        浏览器环境
+                        查看详情
                       </button>
-                    )}
-                  </div>
-                )}
+                      <button
+                        disabled={refresh.isPending}
+                        onClick={() => {
+                          refresh.mutate();
+                          setMenu('');
+                        }}
+                      >
+                        重新检测
+                      </button>
+                      {id === 'web' && running && (
+                        <button
+                          disabled={pending}
+                          onClick={() => {
+                            control.mutate({ app: 'web', action: 'stop' });
+                            setMenu('');
+                          }}
+                        >
+                          停止专用浏览器
+                        </button>
+                      )}
+                      {id === 'web' && (
+                        <button
+                          onClick={() => {
+                            setDetail('专用浏览器');
+                            setMenu('');
+                          }}
+                        >
+                          浏览器环境
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </WorkspacePanel>
       <div className={styles.middle}>
@@ -256,7 +295,12 @@ export function WorkbenchPage({
           <div className={styles.processRows}>
             {[apps[1], apps[0], apps[2]].map(({ id, name, image }) => (
               <button key={id} onClick={() => setDetail(`${name} · 进程详情`)}>
-                <img className={styles.processIcon} src={image} alt="" />
+                <img
+                  data-app={id}
+                  className={styles.processIcon}
+                  src={image}
+                  alt=""
+                />
                 <strong>{name}</strong>
                 <span>
                   <i />
@@ -275,17 +319,39 @@ export function WorkbenchPage({
             风险与提醒
           </PanelTitle>
           <ul>
+            {advice &&
+              dismissed !== adviceKey &&
+              !localStorage.getItem(adviceKey) && (
+                <li>
+                  <CircleAlert />
+                  {advice}
+                  <Button
+                    onClick={() => {
+                      localStorage.setItem(adviceKey, '1');
+                      setDismissed(adviceKey);
+                    }}
+                  >
+                    忽略提醒
+                  </Button>
+                </li>
+              )}
             <li>
-              <CircleAlert />
+              {guardian?.state === 'monitoring' && !guardian.error ? (
+                <CircleCheck className={styles.success} />
+              ) : (
+                <CircleAlert />
+              )}
               {guardian?.error || guardian?.limitation || guardianTitle}
             </li>
-            <li>
-              <CircleAlert />
-              {observation?.error ||
-                (same
-                  ? 'DNS / 时区 / 指纹需持续复验'
-                  : '尚未确认当前环境与正式基线一致')}
-            </li>
+            {(!observation?.error || observation.error !== guardian?.error) && (
+              <li>
+                <CircleAlert />
+                {observation?.error ||
+                  (same
+                    ? 'DNS / 时区 / 指纹需持续复验'
+                    : '尚未确认当前环境与正式基线一致')}
+              </li>
+            )}
             <li>
               {!!exitIp && exitIp === p.verification?.exitIp ? (
                 <CircleCheck className={styles.success} />
@@ -353,22 +419,27 @@ export function WorkbenchPage({
           {detail === '恢复 Guardian' ? (
             <>
               <p>{guardian?.error}</p>
+              {versionChanged && (
+                <p>
+                  请保存并关闭当前环境的受管应用。将使用现有 Profile
+                  验证浏览器，确认节点、出口、时区和语言与原基线一致后，记录通过验证的新版本。
+                </p>
+              )}
               <p>
-                请先恢复原节点、DNS、时区和受管网络。此操作保留正式基线和登录数据，重新核对后才解除锁定。
+                请先核对原节点和时区。复验会恢复受管网卡配置；Virtual
+                模式还会将虚拟机主网卡的 DNS 恢复为基线值。检查通过后解除锁定。
               </p>
-              <p>
-                如实际出口曾变化，请重新核对当前 Claude
-                账号。无法恢复时可从运行环境进入重新配置；建议至少等待 24
-                小时仅为保守建议，等待不会自动恢复保护。
-              </p>
+              <p>如果复验失败，可以在「运行环境」中重新配置。</p>
               <Button
                 disabled={recover.isPending}
                 onClick={() => {
-                  recover.mutate();
+                  recover.mutate(versionChanged);
                   setDetail('');
                 }}
               >
-                已核对账号，按原基线复验
+                {versionChanged
+                  ? '核对并验证新版浏览器'
+                  : '已核对账号，按原基线复验'}
               </Button>
             </>
           ) : detail === '全部守护记录' ? (
@@ -398,7 +469,12 @@ export function WorkbenchPage({
                   最近观测 {formatTime(instance.observedAt)}
                 </p>
               ))}
-              <p>可通过专用浏览器访问官方安装入口；安装完成后重新检测。</p>
+              <p>
+                {record.virtualRuntime
+                  ? '此处检测绑定虚拟机内的桌面用户。'
+                  : '此处检测本机当前 Windows 用户。'}
+                安装完成后可重新检测。
+              </p>
               <Button
                 disabled={open.isPending}
                 onClick={() =>
@@ -411,16 +487,6 @@ export function WorkbenchPage({
                 <ArrowRight size={18} />
               </Button>
               <p>将使用当前 Runtime 的专用浏览器，不会自动下载或安装应用。</p>
-              {open.isSuccess &&
-                open.variables ===
-                  (detail.startsWith('Claude Code') ? 'code' : 'desktop') && (
-                  <p role="status">已请求打开官方安装入口。</p>
-                )}
-              {open.error && (
-                <p role="alert" className={styles.error}>
-                  {open.error.message}
-                </p>
-              )}
             </>
           ) : (
             <>
@@ -611,7 +677,6 @@ function EventHistory({
             </li>
           ))}
       </ol>
-      {history.error && <p role="alert">{history.error.message}</p>}
       {history.hasNextPage && (
         <Button
           disabled={history.isFetchingNextPage}

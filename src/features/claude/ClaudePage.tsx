@@ -1,6 +1,7 @@
+import { toast } from '../../components/ui/toast';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { WizardHeader } from '../../components/layout/WizardHeader';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -37,7 +38,6 @@ export function ClaudePage({
 }) {
   const client = useQueryClient();
   const [excluded, setExcluded] = useState<string[]>([]);
-  const [message, setMessage] = useState('');
   const report = useQuery({
     queryKey: ['claude', virtualRuntime],
     queryFn: () => service.run('scan'),
@@ -50,10 +50,9 @@ export function ClaudePage({
         action,
         selected.map((item) => item.id),
       ),
-    onMutate: () => setMessage(''),
     onSuccess: (data, action) => {
       client.setQueryData(['claude', virtualRuntime], data);
-      setMessage(
+      toast.success(
         action === 'restore'
           ? '原配置已恢复并复验。'
           : '备份已校验，所选配置已清理并复验。',
@@ -66,23 +65,15 @@ export function ClaudePage({
   const busy = operation.isPending;
   const scanning = report.isFetching;
   const data = report.data;
-  const error = operation.error ?? report.error;
+  useEffect(() => {
+    data?.warnings?.forEach(toast.info);
+  }, [data?.warnings, report.dataUpdatedAt]);
   return (
     <div className={styles.page}>
       <WizardHeader
         title="Claude 配置清理"
         description={<> 清理旧连接与运行配置，为新的运行环境做好准备。 </>}
       />
-      {error && (
-        <p role="alert" className={styles.error}>
-          {error.message}
-        </p>
-      )}
-      {data?.warnings?.map((warning) => (
-        <p role="alert" key={warning} className={styles.error}>
-          {warning}
-        </p>
-      ))}
       <div className={styles.columns}>
         <Surface className={styles.main}>
           <div className={styles.title}>
@@ -94,7 +85,6 @@ export function ClaudePage({
               disabled={busy || scanning}
               onClick={() => {
                 operation.reset();
-                setMessage('');
                 void report.refetch();
               }}
             >
@@ -221,7 +211,11 @@ export function ClaudePage({
                 ? operation.variables === 'restore'
                   ? '正在恢复原配置并复验，请稍候…'
                   : '正在备份、校验、清理并复验，请稍候…'
-                : message || '扫描完成，可选择清理或直接跳过'}
+                : scanning
+                  ? '正在扫描…'
+                  : operation.isSuccess
+                    ? '复验完成'
+                    : '扫描完成，可选择清理或直接跳过'}
             </p>
             <ol className={styles.stages} aria-label="清理流程">
               {['扫描', '备份', '校验', '清理', '复验'].map((label, index) => {

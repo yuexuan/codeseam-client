@@ -215,7 +215,7 @@
     border: 0;
     padding-left: 0;
   }
-  .validation header > span {
+  .validation header > span:not([role='alert']) {
     display: none;
   }
 }

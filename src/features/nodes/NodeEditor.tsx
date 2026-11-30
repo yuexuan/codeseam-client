@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { ProxyFields } from './ProxyFields';
 import { TabList } from '../../components/ui/TabList';
 import { Dialog } from '../../components/ui/Dialog';
@@ -8,6 +9,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
+  ChevronDown,
+  ChevronRight,
   Download,
   Gauge,
   Layers,
@@ -18,8 +21,17 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import {
+  nodeTestProgress,
+  selectedNodeReadiness,
+} from '../../services/nodes/model';
 import type { NodeSummary } from '../../bindings/commands';
-import type { NodesService, ProxyProtocol } from '../../services/nodes';
+import {
+  checkKernelRelease,
+  type NodesService,
+  type ProxyProtocol,
+} from '../../services/nodes';
+import { hasNewerVersion, nodeAvailability } from '../../services/nodes/model';
 import { Button } from '../../components/ui/Button';
 import { Surface } from '../../components/ui/Surface';
 import styles from './NodeEditor.module.css';
@@ -36,9 +48,19 @@ function sortNodes(nodes: NodeSummary[], sort: 'default' | 'asc' | 'desc') {
 export function NodeEditor({
   service,
   onStateChange,
+  collapsibleImport = false,
+  migrationCountry,
+  preview = false,
 }: {
   service: NodesService;
-  onStateChange?: (state: { ready: boolean; busy: boolean }) => void;
+  collapsibleImport?: boolean;
+  migrationCountry?: string | null;
+  preview?: boolean;
+  onStateChange?: (state: {
+    ready: boolean;
+    busy: boolean;
+    reason: string;
+  }) => void;
 }) {
   const id = useId();
   const client = useQueryClient();
@@ -63,13 +85,13 @@ export function NodeEditor({
   }, [service, client]);
   const [tab, setTab] = useState<'clash' | 'general'>('clash');
   const [links, setLinks] = useState('');
+  const [importOpen, setImportOpen] = useState(false);
   const [protocol, setProtocol] = useState<ProxyProtocol>('socks5');
   const [server, setServer] = useState('');
   const [port, setPort] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [removeId, setRemoveId] = useState<string | null>(null);
-  const [notice, setNotice] = useState('');
   const [sort, setSort] = useState<'default' | 'asc' | 'desc'>('default');
   const [testOrder, setTestOrder] = useState<string[]>([]);
   const listRef = useRef<HTMLDivElement>(null);
@@ -97,7 +119,7 @@ export function NodeEditor({
         setUsername('');
         setPassword('');
       }
-      setNotice(
+      toast.success(
         `新增 ${result.added} 个节点，跳过 ${result.duplicates} 个重复节点`,
       );
       await update();
@@ -113,12 +135,20 @@ export function NodeEditor({
       id === '*all*' ? service.clear() : service.remove(id),
     onSuccess: async () => {
       setRemoveId(null);
+      toast.success('节点已删除');
       await update();
     },
   });
   const testing = useMutation({
     mutationFn: (ids: string[]) => service.test(ids),
-    onSuccess: update,
+    onSuccess: async () => {
+      await update();
+      const { selected, availability } = selectedNodeReadiness(
+        client.getQueryData(['nodes']),
+      );
+      if (selected && !availability.selectable) toast.info(availability.reason);
+      else toast.info('测速完成，节点状态已更新');
+    },
     onError: update,
   });
   const editing =
@@ -129,6 +159,19 @@ export function NodeEditor({
     removal.isPending ||
     testing.isPending;
   const data = state.data;
+  const migration = migrationCountry !== undefined;
+  const sameCountry = (node: NodeSummary) =>
+    node.countryCode?.toLowerCase() === migrationCountry?.toLowerCase() &&
+    !!migrationCountry;
+  const release = useMutation({
+    mutationFn: preview
+      ? async () => ({ version: 'v1.19.35' })
+      : checkKernelRelease,
+  });
+  const [upgrade, setUpgrade] = useState(false);
+  const canCollapse = collapsibleImport && !!data?.nodes.length;
+  const expanded = !canCollapse || importOpen;
+  const DisclosureIcon = expanded ? ChevronDown : ChevronRight;
   const sortedNodes = useMemo(() => {
     const nodes = [...(data?.nodes ?? [])];
     if (testing.isPending) {
@@ -140,7 +183,9 @@ export function NodeEditor({
     return sortNodes(nodes, sort);
   }, [data?.nodes, sort, testing.isPending, testOrder]);
   function startTesting(nodes: NodeSummary[]) {
-    const ids = sortNodes(nodes, sort).map((node) => node.id);
+    const ids = sortNodes(nodes, sort)
+      .filter((node) => !migration || sameCountry(node))
+      .map((node) => node.id);
     setTestOrder(ids);
     testing.mutate(ids);
   }
@@ -160,8 +205,12 @@ export function NodeEditor({
     node?.status === 'testing'
       ? '测试中'
       : node?.status === 'failed'
-        ? '超时'
-        : '待测试';
+        ? '检测失败'
+        : node?.status === 'queued'
+          ? '等待测速'
+          : ['connected', 'unknown'].includes(node?.status ?? '')
+            ? '未知'
+            : '待测试';
   const latencyClass = (node: NodeSummary | undefined) =>
     node?.latency != null
       ? node.latency < 300
@@ -170,99 +219,72 @@ export function NodeEditor({
       : node?.status === 'failed'
         ? styles.failed
         : styles.latency;
-  const selected = data?.nodes.find((node) => node.id === data.selectedId);
-  const ready =
-    selected?.status === 'connected' &&
-    !!selected.exitIp &&
-    !data?.nodes.some((node) => ['testing', 'queued'].includes(node.status));
+  const { selected, availability, ready, reason } = selectedNodeReadiness(data);
   useEffect(() => {
-    onStateChange?.({ ready, busy: busy || state.isFetching });
-  }, [ready, busy, state.isFetching, onStateChange]);
-  const error =
-    importing.error ??
-    selection.error ??
-    removal.error ??
-    testing.error ??
-    state.error;
-  const clearMessage = () => {
-    if (!importing.isPending) importing.reset();
-    if (!selection.isPending) selection.reset();
-    if (!removal.isPending) removal.reset();
-    if (!testing.isPending) testing.reset();
-    setNotice('');
-  };
+    onStateChange?.({ ready, reason, busy: busy || state.isFetching });
+  }, [ready, reason, busy, state.isFetching, onStateChange]);
   return (
     <div className={styles.page}>
       <div className={styles.layout}>
         <Surface className={styles.nodes}>
-          <h2>
-            <SlidersHorizontal aria-hidden="true" />
-            添加节点
-          </h2>
-          <TabList
-            id={id}
-            label="添加节点方式"
-            items={[
-              { value: 'clash', label: 'Clash 导入' },
-              { value: 'general', label: '通用代理' },
-            ]}
-            value={tab}
-            disabled={busy}
-            onChange={(value) => {
-              setTab(value);
-              clearMessage();
-            }}
-          />
-          <form
-            className={styles.importArea}
-            onSubmit={(event) => {
-              event.preventDefault();
-              clearMessage();
-              importing.mutate();
-            }}
-          >
-            {tab === 'clash' ? (
-              <div
-                className={styles.clashForm}
-                role="tabpanel"
-                id={`${id}-panel`}
-                aria-labelledby={`${id}-tab-clash`}
-              >
-                <textarea
-                  aria-label="订阅链接或节点链接"
-                  placeholder="粘贴订阅链接或节点链接（支持 SS / VMess / VLESS / Trojan 等）"
-                  value={links}
-                  onChange={(event) => setLinks(event.target.value)}
-                  disabled={busy}
-                  spellCheck={false}
-                />
-                <Button
-                  type="submit"
-                  variant="primary"
-                  className={styles.importButton}
-                  disabled={busy}
+          {!migration &&
+            (canCollapse ? (
+              <h2>
+                <button
+                  type="button"
+                  className={styles.importToggle}
+                  aria-expanded={expanded}
+                  aria-controls={`${id}-import`}
+                  onClick={() => setImportOpen(!expanded)}
                 >
-                  <Download size={22} />
-                  {importing.isPending ? '导入中' : '导入'}
-                </Button>
-              </div>
+                  <SlidersHorizontal aria-hidden="true" />
+                  添加节点
+                  <DisclosureIcon size={18} aria-hidden="true" />
+                </button>
+              </h2>
             ) : (
-              <div
-                role="tabpanel"
-                id={`${id}-panel`}
-                aria-labelledby={`${id}-tab-general`}
+              <h2>
+                <SlidersHorizontal aria-hidden="true" />
+                添加节点
+              </h2>
+            ))}
+          {!migration && (
+            <div id={`${id}-import`} hidden={!expanded}>
+              <TabList
+                id={id}
+                label="添加节点方式"
+                items={[
+                  { value: 'clash', label: 'Clash 导入' },
+                  { value: 'general', label: '通用代理' },
+                ]}
+                value={tab}
+                disabled={busy}
+                onChange={(value) => {
+                  setTab(value);
+                }}
+              />
+              <form
+                className={styles.importArea}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  importing.mutate();
+                }}
               >
-                <ProxyFields
-                  value={{ protocol, server, port, username, password }}
-                  disabled={busy}
-                  onChange={(draft) => {
-                    setProtocol(draft.protocol);
-                    setServer(draft.server);
-                    setPort(draft.port);
-                    setUsername(draft.username);
-                    setPassword(draft.password);
-                  }}
-                  action={
+                {tab === 'clash' ? (
+                  <div
+                    className={styles.clashForm}
+                    role="tabpanel"
+                    id={`${id}-panel`}
+                    aria-labelledby={`${id}-tab-clash`}
+                  >
+                    <textarea
+                      aria-label="订阅链接或节点链接"
+                      placeholder="粘贴订阅链接或节点链接（支持 SS / VMess / VLESS / Trojan 等）"
+                      value={links}
+                      onChange={(event) => setLinks(event.target.value)}
+                      disabled={busy}
+                      spellCheck={false}
+                    />
                     <Button
                       type="submit"
                       variant="primary"
@@ -272,21 +294,43 @@ export function NodeEditor({
                       <Download size={22} />
                       {importing.isPending ? '导入中' : '导入'}
                     </Button>
-                  }
-                />
-              </div>
-            )}
-          </form>
-          <p
-            role={error ? 'alert' : 'status'}
-            className={error ? styles.error : styles.notice}
+                  </div>
+                ) : (
+                  <div
+                    role="tabpanel"
+                    id={`${id}-panel`}
+                    aria-labelledby={`${id}-tab-general`}
+                  >
+                    <ProxyFields
+                      value={{ protocol, server, port, username, password }}
+                      disabled={busy}
+                      onChange={(draft) => {
+                        setProtocol(draft.protocol);
+                        setServer(draft.server);
+                        setPort(draft.port);
+                        setUsername(draft.username);
+                        setPassword(draft.password);
+                      }}
+                      action={
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          className={styles.importButton}
+                          disabled={busy}
+                        >
+                          <Download size={22} />
+                          {importing.isPending ? '导入中' : '导入'}
+                        </Button>
+                      }
+                    />
+                  </div>
+                )}
+              </form>
+            </div>
+          )}
+          <div
+            className={`${styles.listHeader} ${migration ? styles.migrationHeader : ''}`}
           >
-            {error?.message ??
-              (testing.isPending
-                ? `正在检测 · 已完成 ${data?.nodes.filter((node) => ['connected', 'failed'].includes(node.status)).length ?? 0} / ${data?.nodes.length ?? 0}`
-                : notice)}
-          </p>
-          <div className={styles.listHeader}>
             <h2>
               <List aria-hidden="true" />
               已添加节点 · {data?.nodes.length ?? 0}
@@ -314,21 +358,25 @@ export function NodeEditor({
                   <ArrowDownWideNarrow size={21} />
                 )}
               </button>
-              <button
-                type="button"
-                className={styles.iconButton}
-                disabled={busy || !data?.nodes.length}
-                aria-label="清空所有节点"
-                title="清空所有节点"
-                onClick={() => setRemoveId('*all*')}
-              >
-                <Trash2 size={21} />
-              </button>
+              {!migration && (
+                <button
+                  type="button"
+                  className={styles.iconButton}
+                  disabled={busy || !data?.nodes.length}
+                  aria-label="清空所有节点"
+                  title="清空所有节点"
+                  onClick={() => setRemoveId('*all*')}
+                >
+                  <Trash2 size={21} />
+                </button>
+              )}
               <Button
                 className={styles.testButton}
-                disabled={busy || !data?.nodes.length}
+                disabled={
+                  busy ||
+                  !data?.nodes.some((node) => !migration || sameCountry(node))
+                }
                 onClick={() => {
-                  clearMessage();
                   startTesting(data?.nodes ?? []);
                 }}
                 aria-label="测速"
@@ -338,7 +386,11 @@ export function NodeEditor({
                 ) : (
                   <Gauge size={21} />
                 )}
-                {tab === 'clash' && (testing.isPending ? '测速中' : '测速')}
+                {testing.isPending
+                  ? `测速中 ${nodeTestProgress(data?.nodes ?? [], testing.variables)}`
+                  : migration
+                    ? '连接测试'
+                    : tab === 'clash' && '测速'}
               </Button>
             </div>
           </div>
@@ -358,14 +410,22 @@ export function NodeEditor({
                   else rows.current.delete(node.id);
                 }}
                 data-status={node.status}
+                data-unavailable={
+                  migration && !sameCountry(node) ? true : undefined
+                }
               >
                 <label className={styles.nodeChoice}>
                   <Radio
                     name="selected-node"
                     checked={data?.selectedId === node.id}
-                    disabled={editing}
+                    disabled={
+                      editing ||
+                      (migration &&
+                        (busy ||
+                          !sameCountry(node) ||
+                          !nodeAvailability(node).selectable))
+                    }
                     onChange={() => {
-                      clearMessage();
                       selection.mutate(node.id);
                     }}
                     aria-label={`选择 ${node.name}`}
@@ -387,31 +447,32 @@ export function NodeEditor({
                     className={`${styles.region} ${node.status === 'failed' ? styles.failed : ''}`}
                     title={node.error ?? '通过出口 IP 检测的地区'}
                   >
-                    {node.region ??
-                      (node.status === 'failed'
-                        ? '超时'
-                        : node.error
-                          ? '未知'
-                          : statusText(node))}
+                    {node.region ?? statusText(node)}
                   </span>
                   <span
                     className={latencyClass(node)}
                     title={node.error ?? undefined}
                   >
-                    {node.latency !== null
-                      ? `${node.latency} ms`
-                      : statusText(node)}
+                    {migration && !sameCountry(node)
+                      ? node.countryCode
+                        ? '跨国不可选'
+                        : '地区待确认'
+                      : node.latency !== null
+                        ? `${node.latency} ms`
+                        : statusText(node)}
                   </span>
                 </label>
-                <button
-                  className={styles.deleteButton}
-                  type="button"
-                  disabled={busy}
-                  aria-label={`删除 ${node.name}`}
-                  onClick={() => setRemoveId(node.id)}
-                >
-                  <Trash2 size={22} />
-                </button>
+                {!migration && (
+                  <button
+                    className={styles.deleteButton}
+                    type="button"
+                    disabled={busy}
+                    aria-label={`删除 ${node.name}`}
+                    onClick={() => setRemoveId(node.id)}
+                  >
+                    <Trash2 size={22} />
+                  </button>
+                )}
               </div>
             ))}
             {!data?.nodes.length && (
@@ -423,10 +484,20 @@ export function NodeEditor({
         </Surface>
         <div className={styles.side}>
           <Surface className={styles.runtime}>
-            <h2>
-              <Layers aria-hidden="true" />
-              Mihomo
-            </h2>
+            <div className={styles.currentHeader}>
+              <h2>
+                <Layers aria-hidden="true" />
+                Mihomo
+              </h2>
+              {migration && (
+                <Button
+                  disabled={release.isPending}
+                  onClick={() => release.mutate()}
+                >
+                  {release.isPending ? '检查中…' : '检查更新'}
+                </Button>
+              )}
+            </div>
             <dl>
               <div>
                 <dt>运行状态</dt>
@@ -453,6 +524,20 @@ export function NodeEditor({
                 <dt>版本</dt>
                 <dd>{data?.runtime.version ?? '尚未检测到'}</dd>
               </div>
+              {migration && release.data && (
+                <div>
+                  <dt>最新版本</dt>
+                  <dd>
+                    {release.data.version}
+                    {hasNewerVersion(
+                      data?.runtime.version,
+                      release.data.version,
+                    ) && (
+                      <Button onClick={() => setUpgrade(true)}>升级内核</Button>
+                    )}
+                  </dd>
+                </div>
+              )}
             </dl>
           </Surface>
           <Surface className={styles.current}>
@@ -463,18 +548,14 @@ export function NodeEditor({
               </h2>
               <span
                 className={
-                  selected?.status === 'connected'
+                  availability.selectable
                     ? styles.connected
-                    : latencyClass(selected)
+                    : selected?.status === 'failed'
+                      ? styles.failed
+                      : styles.latency
                 }
               >
-                {selected?.status === 'testing'
-                  ? '测试中'
-                  : selected?.status === 'connected'
-                    ? '连接正常'
-                    : selected?.status === 'failed'
-                      ? '超时'
-                      : '待测试'}
+                {availability.selectable ? '出口已确认' : availability.label}
               </span>
             </div>
             <dl>
@@ -489,12 +570,7 @@ export function NodeEditor({
               <div>
                 <dt>地区</dt>
                 <dd title={selected?.error ?? undefined}>
-                  {selected?.region ??
-                    (selected?.status === 'failed'
-                      ? '超时'
-                      : selected?.error
-                        ? '未知'
-                        : statusText(selected))}
+                  {selected?.region ?? statusText(selected)}
                 </dd>
               </div>
               <div>
@@ -508,12 +584,7 @@ export function NodeEditor({
               <div>
                 <dt>出口 IP</dt>
                 <dd title={selected?.error ?? undefined}>
-                  {selected?.exitIp ??
-                    (selected?.status === 'failed'
-                      ? '超时'
-                      : selected?.error
-                        ? '未知'
-                        : statusText(selected))}
+                  {selected?.exitIp ?? statusText(selected)}
                 </dd>
               </div>
             </dl>
@@ -525,6 +596,22 @@ export function NodeEditor({
           </Surface>
         </div>
       </div>
+      {upgrade && (
+        <Dialog
+          onDismiss={() => setUpgrade(false)}
+          aria-label="Mihomo 内核更新"
+          className={styles.dialog}
+        >
+          <h2>Mihomo 内核更新</h2>
+          <p>
+            发现新版本 {release.data?.version}。Mihomo 随 CodeSeam
+            安装包提供，请通过更新 CodeSeam 升级内核。
+          </p>
+          <div>
+            <Button onClick={() => setUpgrade(false)}>关闭</Button>
+          </div>
+        </Dialog>
+      )}
       {removeId && (
         <Dialog
           onDismiss={() => setRemoveId(null)}
@@ -561,7 +648,6 @@ export function NodeEditor({
               variant="primary"
               disabled={removal.isPending}
               onClick={() => {
-                clearMessage();
                 removal.mutate(removeId);
               }}
             >

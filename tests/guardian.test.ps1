@@ -1,9 +1,31 @@
 ﻿$ErrorActionPreference='Stop'
 $source=Join-Path $PSScriptRoot '../src-tauri/src/platform/windows'
-. ([scriptblock]::Create([IO.File]::ReadAllText((Join-Path $source 'guardian/guardian_agent.ps1'))))
+. (Join-Path $PSScriptRoot 'fixtures/exit-trace-script.ps1')
+$agent = [IO.File]::ReadAllText((Join-Path $source 'guardian/guardian_agent.ps1')).Replace('# DESKTOP_INVENTORY',[IO.File]::ReadAllText((Join-Path $source 'claude_desktop.ps1')))
+. ([scriptblock]::Create((Expand-ExitTraceScript $agent)))
 function Assert($Condition,[string]$Message) { if (!$Condition) { throw $Message } }
 # 此处隔离身份识别逻辑，签名验证由真实 Guest 测试覆盖。
 function Test-GuardianIdentity([string]$Path,[string]$Kind) { $Path -like 'C:\Trusted\*' }
+& {
+    $desktopPath='C:\Users\FixtureGuest'
+    $guestSid='S-1-5-21-1111'
+    function Get-CimInstance { [pscustomobject]@{LocalPath=$desktopPath;SID=$guestSid} }
+    function Get-AppxPackage { param($Name,$User,$ErrorAction)
+        if ($User -ne $guestSid) { throw 'Wrong inventory SID' }
+        [pscustomobject]@{PackageFamilyName='Claude_pzs8sxrjxfjjc';InstallLocation='C:\Program Files\WindowsApps\Claude_2.0_x64__pzs8sxrjxfjjc'}
+    }
+    function Test-Path { param($LiteralPath,$PathType,$ErrorAction) $LiteralPath -like '*\app\Claude.exe' }
+    $install=Get-ClaudeDesktopInstall $desktopPath
+    Assert ($install.appId -eq 'Claude_pzs8sxrjxfjjc!Claude' -and (Test-ClaudeDesktopPath $install.path)) 'MSIX discovery and process identity must agree for the target desktop user'
+    function Get-AppxPackage { throw 'inventory inaccessible' }
+    function Test-Path { param($LiteralPath,$PathType,$ErrorAction) $LiteralPath -like '*\Programs\Claude\Claude.exe' }
+    $install=Get-ClaudeDesktopInstall $desktopPath
+    Assert ((Test-ClaudeDesktopPath $install.path) -and !$install.appId) 'Legacy installation should be discoverable without AppX'
+    function Test-Path { $false }
+    $unknown=$false
+    try { $null=Get-ClaudeDesktopInstall $desktopPath } catch { $unknown=$true }
+    Assert $unknown 'Unreadable inventory must never mean uninstalled'
+}
 $at=[DateTime]::UtcNow
 $profilePath='C:\Managed\edge\User Data'
 $all=@(
@@ -53,18 +75,47 @@ try {
     $script:browserVersion='1.0'
     $health=Get-GuardianHealth @{virtualRuntime=$false;profile=$profile} $manifest $false
     Assert (@($health.checks | Where-Object id -eq 'browser').Count -eq 1) 'The matching current profile must produce an actual check'
-    $snapshotAst=[scriptblock]::Create([IO.File]::ReadAllText((Join-Path $source 'runtime/runtime_snapshot.ps1'))).Ast
+    $snapshotAst=[scriptblock]::Create((Expand-ExitTraceScript ([IO.File]::ReadAllText((Join-Path $source 'runtime/runtime_snapshot.ps1'))))).Ast
     $exitProbe=$snapshotAst.EndBlock.Statements | Where-Object {$_ -is [Management.Automation.Language.TryStatementAst] -and $_.Body.Extent.Text.Contains('Invoke-WebRequest')} | Select-Object -First 1
     if (!$exitProbe) { throw 'Missing production exit probe' }
     $Virtual=$true; $Profile=@{nodeName='fixture';verification=@{exitIp='192.0.2.1'}}
     $script:traceMode='fallback';$script:traceCalls=0
-    function Invoke-WebRequest { param($Uri,[switch]$UseBasicParsing,$TimeoutSec) $script:traceCalls++; if ($script:traceMode -eq 'offline' -or ($script:traceMode -eq 'fallback' -and $script:traceCalls -eq 1)) {throw 'fixture timeout'}; @{Content=$(if ($script:traceMode -eq 'drift') {"ip=192.0.2.2`n"} else {"ip=192.0.2.1`n"})} }
+    function Invoke-WebRequest { param($Uri,[switch]$UseBasicParsing,$TimeoutSec) $script:traceCalls++; if ($script:traceMode -eq 'offline' -or ($script:traceMode -eq 'fallback' -and $script:traceCalls -eq 1)) {throw 'fixture timeout'}; @{Content=$(if ($script:traceMode -eq 'drift') {"ip=192.0.2.2`nloc=JP`n"} else {"ip=192.0.2.1`nloc=SG`n"})} }
     $checks=@();$exitIp=$null;. ([scriptblock]::Create($exitProbe.Extent.Text))
     Assert ($script:traceCalls -eq 2 -and $checks[0].status -eq 'satisfied' -and $exitIp -eq '192.0.2.1') 'A timed-out primary endpoint must fall back to a real successful observation'
     $script:traceMode='offline';$checks=@();$exitIp=$null;. ([scriptblock]::Create($exitProbe.Extent.Text))
     Assert ($checks[0].status -eq 'unknown' -and !$exitIp) 'Two unavailable endpoints must never reuse a successful exit'
     $script:traceMode='drift';$checks=@();$exitIp=$null;. ([scriptblock]::Create($exitProbe.Extent.Text))
-    Assert ($checks[0].status -eq 'pending') 'A measured changed exit must remain drifted'
+    Assert ($checks[0].status -eq 'pending' -and $exitCountryCode -eq 'JP') 'A measured changed exit must retain its observed country'
+    $deepProbe=[scriptblock]::Create((Get-Command Get-GuardianHealth).Definition).Ast.EndBlock.Statements | Where-Object { $_ -is [Management.Automation.Language.IfStatementAst] -and $_.Extent.Text.Contains('Invoke-WebRequest') } | Select-Object -First 1
+    if (!$deepProbe) { throw 'Missing Guardian exit probe' }
+    $Deep=$true; $Settings=@{virtualRuntime=$true;profile=$Profile}
+    $country=$null; $ip=$null
+    . ([scriptblock]::Create($deepProbe.Extent.Text))
+    Assert ($ip -eq '192.0.2.2' -and $country -eq 'JP') 'Guardian must report a measured foreign exit without locking on country drift'
+    & {
+        function Get-Content { param($LiteralPath) if ($LiteralPath -like '*managed-profile.json') { '{"profileId":"fixture"}' } }
+        function Get-CimInstance { @() }
+        function Get-GuardianProcesses { @{} }
+        function Get-NetAdapter { @() }
+        function Get-ScheduledTask { @{State='Ready'} }
+        function Get-ClaudeDesktopInstall { $null }
+        function Stop-GuardianProcesses { $script:stopChecks++ }
+        function Write-GuardianJson {}
+        function Set-GuardianProfileLock { param($Profile,$Locked) $script:launchLocked=$Locked }
+        function Get-GuardianHealth {
+            if ($simulateTimeout) { throw [TimeoutException]::new('fixture probe timeout') }
+            throw 'fixture network rule conflict'
+        }
+        $settings=@{virtualRuntime=$true;generation='fixture';profile=@{profilePath='C:\Users\Fixture\AppData\Local\CodeSeam\Browser\edge\User Data'}}
+        $script:stopChecks=0
+        $simulateTimeout=$true
+        $status=Invoke-GuardianAgent $settings $fixture -Once
+        Assert ($status.state -eq 'unknown' -and !$status.exitIp -and !$status.lockReason -and $script:launchLocked -and $script:stopChecks -eq 1) 'Unavailable probes must block launches and close managed processes, then retry without reusing an old exit'
+        $simulateTimeout=$false
+        $status=Invoke-GuardianAgent $settings $fixture -Once
+        Assert ($status.state -eq 'locked' -and $status.lockReason -eq 'fixture network rule conflict') 'A network rule conflict must still require explicit recovery'
+    }
     $script:publishAttempts=0
     function Move-Item { param($LiteralPath,$Destination,[switch]$Force,$ErrorAction) $script:publishAttempts++; if ($script:publishAttempts -eq 1) {throw [IO.IOException]::new('fixture sharing violation')}; Microsoft.PowerShell.Management\Move-Item @PSBoundParameters }
     $statusPath=Join-Path $fixture 'status.json'

@@ -75,12 +75,39 @@ fn installed_nodes_probe() {
     });
 }
 #[test]
+#[ignore = "read-only selected node test and apply precheck using the installed proxy"]
+fn installed_selected_node_apply_precheck() {
+    let _lock = crate::infrastructure::TEST_HOME_LOCK.lock().unwrap();
+    let store = load().unwrap();
+    let item = store
+        .nodes
+        .iter()
+        .find(|n| Some(&n.summary.id) == store.selected_id.as_ref())
+        .unwrap();
+    let engine = mihomo::Engine::start(&[native_config(item)]).unwrap();
+    let mut snapshot = read().unwrap();
+    let selected = snapshot
+        .nodes
+        .iter_mut()
+        .find(|n| n.id == item.summary.id)
+        .unwrap();
+    probe::probe_node(&engine, 0, selected);
+    let candidate = recovery::selected_target(&snapshot).unwrap();
+    let (_, ip, country) = probe::test_listener(engine.ports[0]).unwrap();
+    assert_eq!(candidate.exit_ip.as_deref(), Some(ip.as_str()));
+    assert_eq!(candidate.country_code, country);
+}
+#[test]
 fn exit_detection_falls_back_and_rejects_invalid_ip() {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let worker = std::thread::spawn(move || {
-        for body in ["ip=not-an-ip\nloc=JP\n", "ip=203.0.113.7\nloc=JP\n"] {
+        for body in [
+            "ip=not-an-ip\nloc=JP\n",
+            "ip=203.0.113.6\nloc=XX\n",
+            "ip=203.0.113.7\nloc=JP\n",
+        ] {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0; 4096];
             stream.read(&mut request).unwrap();
@@ -100,7 +127,9 @@ fn exit_detection_falls_back_and_rejects_invalid_ip() {
         .unwrap();
     let first = format!("http://{address}/first");
     let second = format!("http://{address}/second");
-    let (_, ip, country) = detect_exit(&client, &[&first, &second]).unwrap();
+    let third = format!("http://{address}/third");
+    let (_, ip, country) =
+        detect_exit(&client, [first.as_str(), second.as_str(), third.as_str()]).unwrap();
     assert_eq!(ip, "203.0.113.7");
     assert_eq!(country.as_deref(), Some("jp"));
     worker.join().unwrap();

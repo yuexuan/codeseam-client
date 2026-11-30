@@ -1,4 +1,15 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
+pub(super) fn with_exit_trace(script: &str) -> String {
+    script
+        .replace(
+            "# EXIT_TRACE_HELPER",
+            include_str!("network/exit_trace.ps1"),
+        )
+        .replace(
+            "__EXIT_TRACE_ENDPOINTS__",
+            crate::domain::nodes::EXIT_TRACE_ENDPOINTS.trim(),
+        )
+}
 use std::{
     io::{Read, Write},
     process::Stdio,

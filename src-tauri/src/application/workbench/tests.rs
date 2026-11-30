@@ -14,7 +14,26 @@ fn installed_combined_snapshot() {
         "{}",
         snapshot["browserData"]["error"]
     );
-    println!("Combined snapshot returned environment checks, application counts and the managed browser profile.");
+    let original = &record["baseline"]["profile"];
+    assert!(baseline::same_browser_environment(
+        original,
+        &snapshot["browserData"]["profile"]
+    ));
+    println!(
+        "Browser baseline {} / installed {}",
+        original["version"], snapshot["browserData"]["installedVersion"]
+    );
+    println!(
+        "Formal Runtime: {}, VM state: {}, Desktop installed: {}, Desktop roots: {}",
+        record["baseline"]["profile"]["runtime"],
+        snapshot["state"],
+        snapshot["processes"]["desktop"]["installed"],
+        snapshot["processes"]["desktop"]["count"]
+    );
+    assert!(
+        snapshot["processes"]["desktop"]["installed"].is_boolean(),
+        "Desktop inventory unavailable"
+    );
 }
 #[test]
 #[ignore = "Read-only current formal Runtime observation; does not start or change the Guest"]
@@ -31,6 +50,29 @@ fn installed_daily_runtime_observation() {
     )
     .unwrap();
     println!("{}", result);
+}
+#[test]
+fn browser_update_preserves_runtime_and_egress_identity() {
+    let original = json!({"runtimeId":"vm-one","browserId":"edge","profileId":"p","profilePath":"profile",
+        "executable":"edge.exe","nodeId":"sg","targetTimezone":"Asia/Singapore","timezone":"Singapore Standard Time",
+        "language":"en-US","expectedExitIp":"192.0.2.1","version":"1.0"});
+    let mut newer = original.clone();
+    newer["version"] = json!("2.0");
+    assert!(baseline::same_browser_environment(&original, &newer));
+    for field in [
+        "profileId",
+        "runtimeId",
+        "profilePath",
+        "executable",
+        "expectedExitIp",
+        "nodeId",
+        "timezone",
+        "language",
+    ] {
+        let mut changed = newer.clone();
+        changed[field] = json!("other");
+        assert!(!baseline::same_browser_environment(&original, &changed));
+    }
 }
 #[test]
 fn final_confirmation_rejects_incomplete_or_forged_browser_evidence() {

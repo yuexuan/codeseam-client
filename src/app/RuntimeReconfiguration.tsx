@@ -117,7 +117,6 @@ export function RuntimeReconfiguration({
             取消后保留原正式 Runtime 和数据。已经准备的候选虚拟机或 Profile
             不会自动删除，下次启动应用时会重新检测原环境。
           </p>
-          {cancel.error && <p role="alert">{cancel.error.message}</p>}
           <Button disabled={busy} onClick={() => cancel.mutate()}>
             {cancel.isPending ? '正在恢复原环境记录…' : '确认取消切换'}
           </Button>

@@ -18,7 +18,10 @@ if (!$admin) {
         # Start-Process -Wait 会等待全部后代（包括长期打开的 VMConnect）。
         # 此处只等待提权控制器完成，窗口的生命周期独立于本次操作。
         $timeoutSeconds = if ($request.action -eq 'browser_prepare') { 840 } else { 540 }
-        if (!$process.WaitForExit($timeoutSeconds * 1000)) { throw ('虚拟机控制操作在 ' + $timeoutSeconds + ' 秒内未完成，请复核实际状态后重试。') }
+        if (!$process.WaitForExit($timeoutSeconds * 1000)) {
+            if ($request.action -eq 'migration_backup') { $process.Kill(); $process.WaitForExit() }
+            throw ('虚拟机控制操作在 ' + $timeoutSeconds + ' 秒内未完成，请复核实际状态后重试。')
+        }
         $process.Refresh()
         if ($process.ExitCode -ne 0) {
             $detail = Get-Content -LiteralPath "$outputPath.err" -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
@@ -71,6 +74,10 @@ function Read-Resources {
 }
 try {
     switch ($request.action) {
+        'migration_backup' {
+            # MIGRATION_BACKUP
+            return
+        }
         'restart' {
             $r = Read-Resources
             if (!$r.reboot) { throw '系统当前未报告需要重启，请重新检测' }
@@ -111,7 +118,7 @@ try {
             Save-Checkpoint $record
             $record | ConvertTo-Json -Depth 10 -Compress
         }
-        { $_ -in @('browser_prepare', 'ensure_ready', 'observe', 'start', 'stop', 'open_console', 'pause_apps', 'unlock_apps', 'repair_node') } {
+        { $_ -in @('browser_prepare', 'ensure_ready', 'observe', 'start', 'stop', 'open_console', 'pause_apps', 'exit_apps', 'exit_runtime', 'unlock_apps', 'repair_node') } {
             # GUEST_BROWSER
         }
         'initialize' {

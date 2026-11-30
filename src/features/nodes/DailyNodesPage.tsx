@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { PanelTitle } from '../../components/layout/PanelTitle';
 import { ProxyFields, type ProxyDraft } from './ProxyFields';
 import { TabList } from '../../components/ui/TabList';
@@ -16,7 +17,7 @@ import {
   LayersPlus,
   Link2,
   LoaderCircle,
-  LockKeyhole,
+  TriangleAlert,
   LogIn,
   Plus,
   RefreshCw,
@@ -31,8 +32,11 @@ import type { NodeSummary } from '../../bindings/commands';
 import { checkKernelRelease, type NodesService } from '../../services/nodes';
 import {
   baselineNode,
+  countryAdviceKey,
+  countryChangeAdvice,
   hasNewerVersion,
   nodeAvailability,
+  nodeTestProgress,
 } from '../../services/nodes/model';
 import type { RuntimeEnvironmentService } from '../../services/runtime/environment';
 import type { WorkbenchRecord } from '../../services/workbench';
@@ -64,7 +68,6 @@ export function DailyNodesPage({
     password: '',
   });
   const [port, setPort] = useState('');
-  const [notice, setNotice] = useState('');
   const [dialog, setDialog] = useState<
     | { kind: 'remove' | 'switch'; node: NodeSummary }
     | { kind: 'upgrade' }
@@ -111,18 +114,22 @@ export function DailyNodesPage({
   const code =
     record.nodeCountry?.code ??
     current?.countryCode ??
-    country.current?.code ??
+    (country.current?.revision === record.confirmedAt
+      ? country.current.code
+      : null) ??
     null;
   const region =
     record.nodeCountry?.region ??
     current?.region ??
-    country.current?.region ??
+    (country.current?.revision === record.confirmedAt
+      ? country.current.region
+      : null) ??
     '待确认';
   const refresh = () => client.invalidateQueries({ queryKey: ['nodes'] });
   const testing = useMutation({
     mutationFn: (ids: string[]) => service.test(ids),
     onSuccess: () => {
-      setNotice('测速完成，节点状态已更新');
+      toast.info('测速完成，节点状态已更新');
       return refresh();
     },
     onError: () => {
@@ -142,7 +149,7 @@ export function DailyNodesPage({
       });
     },
     onSuccess: async (result) => {
-      setNotice(
+      toast.success(
         `新增 ${result.added} 个节点，跳过 ${result.duplicates} 个重复节点`,
       );
       if (tab === 0) setLinks('');
@@ -157,9 +164,12 @@ export function DailyNodesPage({
   });
   const switching = useMutation({
     mutationFn: (node: NodeSummary) => environment.switchNode(node.id),
-    onSuccess: async (updated) => {
+    onSuccess: async (updated, node) => {
+      const ignored = countryChangeAdvice(code, node.countryCode);
+      if (ignored)
+        localStorage.setItem(countryAdviceKey(updated, ignored), '1');
       setDialog(null);
-      setNotice('节点已切换，出口与专用浏览器复验通过');
+      toast.success('节点已切换，出口与专用浏览器复验通过');
       onApplied(updated);
       await refresh();
     },
@@ -171,11 +181,20 @@ export function DailyNodesPage({
     mutationFn: (node: NodeSummary) => service.remove(node.id),
     onSuccess: async () => {
       setDialog(null);
-      setNotice('节点已删除');
+      toast.success('节点已删除');
       await refresh();
     },
   });
-  const release = useMutation({ mutationFn: checkKernelRelease });
+  const release = useMutation({
+    mutationFn: checkKernelRelease,
+    onSuccess: ({ version }) => {
+      const installed = state.data?.runtime.version;
+      if (!installed) toast.info(`Mihomo 最新版本为 ${version}`);
+      else if (hasNewerVersion(installed, version))
+        toast.info(`发现 Mihomo 新版本 ${version}`);
+      else toast.success('检查完成，当前版本无需升级');
+    },
+  });
   const busy =
     importing.isPending ||
     testing.isPending ||
@@ -186,30 +205,16 @@ export function DailyNodesPage({
     onBusyChange(busy);
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
-  const clear = () => {
-    importing.reset();
-    testing.reset();
-    switching.reset();
-    removal.reset();
-    setNotice('');
-  };
-  const error =
-    state.error ??
-    importing.error ??
-    testing.error ??
-    switching.error ??
-    removal.error ??
-    release.error;
-  const test = (ids: string[]) => {
-    clear();
-    testing.mutate(ids);
-  };
   const at = record.baseline.profile;
   const currentId = current?.id;
   const hasUpdate = hasNewerVersion(
     state.data?.runtime.version,
     release.data?.version,
   );
+  const switchAdvice =
+    dialog?.kind === 'switch'
+      ? countryChangeAdvice(code, dialog.node.countryCode)
+      : null;
   return (
     <div className={styles.page} aria-busy={switching.isPending}>
       <WorkspaceHeader title="节点与代理">
@@ -253,7 +258,6 @@ export function DailyNodesPage({
             variant="outline"
             disabled={busy || release.isPending}
             onClick={() => {
-              release.reset();
               release.mutate();
             }}
           >
@@ -288,7 +292,6 @@ export function DailyNodesPage({
           disabled={busy}
           onChange={(value) => {
             setTab(value === 'clash' ? 0 : 1);
-            clear();
           }}
         />
         <form
@@ -298,7 +301,6 @@ export function DailyNodesPage({
           className={styles.form}
           onSubmit={(event) => {
             event.preventDefault();
-            clear();
             importing.mutate();
           }}
         >
@@ -357,50 +359,37 @@ export function DailyNodesPage({
         </form>
       </WorkspacePanel>
 
-      {(error ||
-        notice ||
-        testing.isPending ||
-        (release.isSuccess && !hasUpdate)) && (
-        <p
-          className={error ? styles.error : styles.notice}
-          role={error ? 'alert' : 'status'}
-        >
-          {error?.message ??
-            (testing.isPending
-              ? `正在测速 · 已完成 ${nodes.filter((node) => testing.variables?.includes(node.id) && ['connected', 'failed', 'unknown'].includes(node.status)).length} / ${testing.variables?.length ?? 0}`
-              : notice || '检查完成，当前版本无需升级')}
-        </p>
-      )}
-
       <WorkspacePanel className={styles.listPanel}>
         <div className={styles.listHeading}>
-          <PanelTitle>
-            <Layers />
-            节点列表
-          </PanelTitle>
-          <span className={styles.country}>当前出口国家：{region}</span>
-          <span className={styles.restriction}>
-            <LockKeyhole />
-            仅可选择同国家节点
-          </span>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              (tab === 0 ? input.current : address.current)?.focus();
-            }}
-          >
-            <Plus />
-            添加
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy || !nodes.length}
-            onClick={() => test(nodes.map((node) => node.id))}
-          >
-            <Gauge className={testing.isPending ? styles.spinning : ''} />
-            {testing.isPending ? '测速中' : '全部测速'}
-          </Button>
+          <div className={styles.headingGroup}>
+            <PanelTitle>
+              <Layers />
+              节点列表
+            </PanelTitle>
+            <span className={styles.country}>当前出口国家：{region}</span>
+          </div>
+          <div className={styles.headingActions}>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                (tab === 0 ? input.current : address.current)?.focus();
+              }}
+            >
+              <Plus />
+              添加
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy || !nodes.length}
+              onClick={() => testing.mutate(nodes.map((node) => node.id))}
+            >
+              <Gauge className={testing.isPending ? styles.spinning : ''} />
+              {testing.isPending
+                ? `测速中 ${nodeTestProgress(nodes, testing.variables)}`
+                : '全部测速'}
+            </Button>
+          </div>
         </div>
         <div className={styles.tableScroll}>
           <table className={styles.table}>
@@ -429,14 +418,11 @@ export function DailyNodesPage({
                 const availability = nodeAvailability(node, code);
                 const isCurrent = currentId === node.id;
                 const pending = ['queued', 'testing'].includes(node.status);
-                const status = pending
-                  ? node.status === 'queued'
-                    ? '等待测速'
-                    : '测速中'
-                  : isCurrent
-                    ? node.status === 'connected'
+                const status =
+                  isCurrent && !pending
+                    ? availability.selectable
                       ? '当前节点'
-                      : '当前节点异常'
+                      : `当前 · ${availability.label}`
                     : availability.label;
                 return (
                   <tr
@@ -451,7 +437,6 @@ export function DailyNodesPage({
                         checked={isCurrent}
                         disabled={busy || !availability.selectable}
                         onChange={() => {
-                          clear();
                           setDialog({ kind: 'switch', node });
                         }}
                       />
@@ -481,22 +466,18 @@ export function DailyNodesPage({
                           : ''
                       }
                     >
-                      {node.latency != null
-                        ? `${node.latency} ms`
-                        : node.status === 'failed'
-                          ? '超时'
-                          : '—'}
+                      {node.latency != null ? `${node.latency} ms` : '—'}
                     </td>
                     <td title={node.error ?? availability.reason}>
                       <span className={styles.nodeStatus}>
                         {pending ? (
                           <LoaderCircle className={styles.spinning} />
                         ) : availability.mismatch ? (
-                          <LockKeyhole />
+                          <TriangleAlert />
                         ) : (
                           <Circle
                             className={
-                              node.status === 'connected'
+                              availability.selectable
                                 ? styles.available
                                 : styles.unavailable
                             }
@@ -514,7 +495,7 @@ export function DailyNodesPage({
                           aria-label={`测速 ${node.name}`}
                           title={`测速 ${node.name}`}
                           disabled={busy}
-                          onClick={() => test([node.id])}
+                          onClick={() => testing.mutate([node.id])}
                         >
                           <Gauge />
                         </Button>
@@ -528,7 +509,6 @@ export function DailyNodesPage({
                           }
                           disabled={busy || isCurrent}
                           onClick={() => {
-                            clear();
                             setDialog({ kind: 'remove', node });
                           }}
                         >
@@ -585,11 +565,7 @@ export function DailyNodesPage({
                   ? `将删除「${dialog.node.name}」，此操作无法撤销。`
                   : `将切换到「${dialog.node.name}」，关闭专用浏览器并重新验证出口、时区和浏览器配置。登录数据将保留。`}
               </p>
-              {(switching.error || removal.error) && (
-                <p role="alert" className={styles.error}>
-                  {switching.error?.message ?? removal.error?.message}
-                </p>
-              )}
+              {switchAdvice && <p role="status">{switchAdvice}</p>}
               <Button
                 variant="primary"
                 className={styles.primary}
@@ -605,7 +581,9 @@ export function DailyNodesPage({
                   : removal.isPending
                     ? '正在删除…'
                     : dialog.kind === 'switch'
-                      ? '切换并重新检测'
+                      ? switchAdvice
+                        ? '忽略提醒并切换'
+                        : '切换并重新检测'
                       : '确认删除'}
               </Button>
             </>

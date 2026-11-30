@@ -75,7 +75,7 @@ function Open-GuestConsole([string]$VmId, [int]$TimeoutSeconds = 20) {
         Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
     }
 }
-if ($request.action -in @('observe', 'start', 'stop', 'open_console', 'pause_apps', 'unlock_apps', 'repair_node')) {
+if ($request.action -in @('observe', 'start', 'stop', 'open_console', 'pause_apps', 'exit_apps', 'exit_runtime', 'unlock_apps', 'repair_node')) {
     # DAILY_RUNTIME
     return
 }
@@ -158,4 +158,7 @@ try {
         $request = @{root=(Join-Path $env:LOCALAPPDATA 'CodeSeam\Browser'); browser=$selection; runtime='Virtual'; runtimeId=$runtimeId; nodeId=$node.id; nodeName=$node.name; exitIp=$node.exitIp; timezoneTarget=$timezoneTarget; worker=$worker; action=$action; desktopUser='CodeSeam'; desktopPath=(Join-Path $desktopProfile 'Desktop'); runtimeLocked=$runtimeLocked}
         & ([scriptblock]::Create($browserScript))
     } -ArgumentList $request.config.script,$request.config.browser,$record.vmId,$node,$request.config.worker,$request.config.action,$target,$request.config.runtimeLocked
+    if ($request.config.action -in @('open','install_code','install_desktop')) {
+        $null=Open-GuestConsole $record.vmId
+    }
 } finally { if ($session) { Remove-PSSession $session } }

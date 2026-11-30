@@ -40,18 +40,13 @@ $offset = $timezone.GetUtcOffset([DateTime]::Now)
 $sign = if ($offset.TotalMinutes -ge 0) { '+' } else { '-' }
 $checks = @()
 $exitIp = $null
+$exitCountryCode = $null
 try {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     if (!$Virtual) { throw '本机应用代理出口由运行环境检查单独复验' }
-    $trace=$null; $lastError=$null
-    foreach ($endpoint in @('https://www.cloudflare.com/cdn-cgi/trace','https://speed.cloudflare.com/cdn-cgi/trace')) {
-        try { $trace=(Invoke-WebRequest -Uri $endpoint -UseBasicParsing -TimeoutSec 8).Content; break } catch { $lastError=$_.Exception.Message }
-    }
-    if (!$trace) { throw ('Guest 出口复验未完成：' + $lastError) }
-    $line = @($trace -split "`n" | Where-Object { $_.StartsWith('ip=') })
-    if ($line.Count -ne 1) { throw 'Guest 出口检测响应缺少唯一 IP' }
-    $exitIp = $line[0].Substring(3).Trim()
-    [Net.IPAddress]::Parse($exitIp) | Out-Null
+    # EXIT_TRACE_HELPER
+    $exit = Get-CodeSeamExitTrace 8
+    $exitIp = $exit.ip
+    $exitCountryCode = $exit.country
     $same = $exitIp -eq $Profile.verification.exitIp
     $checks += @{id='exit'; value=($Profile.nodeName + ' · ' + $exitIp); status=$(if ($same) {'satisfied'} else {'pending'}); label=$(if ($same) {'与基线一致'} else {'出口已变化'})}
 } catch { $checks += @{id='exit'; value=$_.Exception.Message; status='unknown'; label='待复验'} }
@@ -91,5 +86,5 @@ $browserData = try { (& {
     cpu=[int]$system.NumberOfLogicalProcessors; cpuUsage=[math]::Round(($cpu | Measure-Object LoadPercentage -Average).Average)
     memory=[math]::Round($system.TotalPhysicalMemory / 1GB, 1); memoryAvailable=[math]::Round($os.FreePhysicalMemory / 1MB, 1)
     disk=[math]::Round($disk.Size / 1GB, 1); diskAvailable=[math]::Round($disk.FreeSpace / 1GB, 1)
-    exitIp=$exitIp; checks=$checks
+    exitIp=$exitIp; exitCountryCode=$exitCountryCode; checks=$checks
 }

@@ -1,5 +1,6 @@
 param([ValidateSet('diagnose','health','cycle','offline','network','watchdog')][string]$Scenario='diagnose')
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'fixtures/exit-trace-script.ps1')
 Add-Type -AssemblyName System.Security
 $dataRoot=Join-Path $env:LOCALAPPDATA 'CodeSeam'
 $recordBytes=[IO.File]::ReadAllBytes((Join-Path $dataRoot 'workbench-v1.dpapi'))
@@ -11,8 +12,9 @@ foreach ($entry in @(@('# GUEST_FUNCTIONS','hyperv/guest_install.ps1'),@('# GUES
     $controller=$controller.Replace($entry[0],[IO.File]::ReadAllText((Join-Path $source $entry[1])).TrimStart([char]0xfeff))
 }
 function Invoke-Formal([string]$Action,[string]$Script='') {
+    $Script = Expand-ExitTraceScript $Script
     $request=@{action=$Action;root=(Join-Path $dataRoot 'Virtual');config=@{profile=$formal.baseline.profile;script=$Script}}
-    & ([scriptblock]::Create($controller)) | ConvertFrom-Json
+    & ([scriptblock]::Create((Expand-ExitTraceScript $controller))) | ConvertFrom-Json
 }
 function Read-Heartbeat {
     $bytes=[IO.File]::ReadAllBytes((Join-Path $dataRoot 'guardian-v1.dpapi'))
@@ -31,7 +33,7 @@ $diagnosis=@{taskState=[string]$task.State;lastResult=$info.LastTaskResult;lastR
     exit
 }
 if ($Scenario -eq 'health') {
-    $snapshot=[IO.File]::ReadAllText((Join-Path $source 'runtime/runtime_snapshot.ps1')).Replace('# WORKBENCH_PROCESSES',[IO.File]::ReadAllText((Join-Path $source 'runtime/workbench.ps1')))
+    $snapshot=[IO.File]::ReadAllText((Join-Path $source 'runtime/runtime_snapshot.ps1')).Replace('# WORKBENCH_PROCESSES',[IO.File]::ReadAllText((Join-Path $source 'runtime/workbench.ps1')).Replace('# DESKTOP_INVENTORY',[IO.File]::ReadAllText((Join-Path $source 'claude_desktop.ps1'))))
     $result=Invoke-Formal 'observe' $snapshot
     $result | Select-Object state,online,exitIp,checks,error | ConvertTo-Json -Depth 8
     if (!$result.online -or $result.error -or @($result.checks | Where-Object {$_.id -in @('exit','dns','browser') -and $_.status -ne 'satisfied'}).Count) { throw 'Formal Guest health verification failed' }

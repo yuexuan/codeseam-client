@@ -54,7 +54,7 @@ try {
             & "$dir\mihomo.exe" -t -d $dir -f "$dir\config.json" 2>&1 | Out-Null
             if ($LASTEXITCODE -ne 0) { throw '新节点配置验证失败' }
             Start-ScheduledTask -TaskName 'CodeSeam-Network' -ErrorAction Stop
-            [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+            # EXIT_TRACE_HELPER
             $lastError = '受管代理尚未就绪'
             for ($attempt = 0; $attempt -lt 10; $attempt++) {
                 Start-Sleep -Seconds 2
@@ -66,10 +66,7 @@ try {
                     Get-NetAdapter | Where-Object Status -eq Up | ForEach-Object {
                         Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses '198.18.0.2' -ErrorAction Stop
                     }
-                    $trace = (Invoke-WebRequest -Uri 'https://www.cloudflare.com/cdn-cgi/trace' -UseBasicParsing -TimeoutSec 12).Content
-                    $line = @($trace -split "`n" | Where-Object { $_.StartsWith('ip=') })
-                    if ($line.Count -ne 1) { throw '出口检测未返回唯一 IP' }
-                    $ip = $line[0].Substring(3).Trim()
+                    $ip = (Get-CodeSeamExitTrace 8).ip
                     if ($ip -ne $expectedIp) { throw '实际出口与所选节点不一致' }
                     $null = Resolve-DnsName www.cloudflare.com -DnsOnly -ErrorAction Stop
                     return

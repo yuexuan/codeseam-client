@@ -156,7 +156,7 @@ if ($request.action -eq 'prepare' -and $canReuse) {
     @{profile=$prior; available=@($available); reused=$true} | ConvertTo-Json -Depth 18 -Compress
     return
 }
-if ($request.action -notin @('open', 'inspect', 'install_code', 'install_desktop', 'verify')) { Close-ManagedBrowser $profile $root }
+if ($request.action -notin @('open', 'inspect', 'install_code', 'install_desktop', 'verify', 'migration_login')) { Close-ManagedBrowser $profile $root }
 $compatibility = if ($request.action -eq 'verify') { $prior.compatibility } else { Ensure-BrowserVersion $selected $root }
 if ($request.action -eq 'verify' -and (!$prior -or $selected.version -ne $prior.version)) { throw '浏览器安装或版本已变化，请先重新创建受管配置。' }
 $selected.version = $compatibility.version
@@ -241,7 +241,7 @@ if ($request.action -eq 'verify') {
     @{verified=$true;verification=$verification} | ConvertTo-Json -Depth 18 -Compress
     return
 }
-if ($request.action -in @('open', 'inspect', 'install_code', 'install_desktop')) {
+if ($request.action -in @('open', 'inspect', 'install_code', 'install_desktop', 'migration_login')) {
     if (!$prior -or $prior.verificationStatus -ne 'satisfied' -or $prior.nodeId -ne $request.nodeId -or $prior.browserId -ne $selected.id) { throw '请先完成当前节点的专用浏览器验证。' }
     if (!$prior.compatibility -or $prior.version -ne $selected.version -or $prior.compatibility.minimumMajor -ne $compatibility.minimumMajor) { throw '浏览器版本已变化，请重新检测并验证后再打开。' }
     if ($prior.timezoneStatus -ne 'satisfied' -or $prior.targetTimezone -ne $target.ianaId -or $prior.verification.observed.timezone -ne $target.ianaId -or $prior.expectedExitIp -ne $request.exitIp) { throw '出口或目标时区已变化，请关闭专用浏览器后重新检测并验证。' }

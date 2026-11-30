@@ -117,11 +117,6 @@ export function HyperVPage({
           </Button>
         }
       />
-      {report.error && (
-        <p className={styles.error} role="alert">
-          {report.error.message}
-        </p>
-      )}
       <div className={styles.columns}>
         {groups.map((group) => (
           <Surface className={styles.panel} key={group.title}>

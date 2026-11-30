@@ -25,7 +25,7 @@ pub(super) fn install(app: &tauri::App) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
             let quit_requested = event.id.as_ref() == "quit";
-            if quit_requested && workbench::load().ok().flatten().is_none() {
+            if quit_requested && matches!(workbench::load(), Ok(None)) {
                 app.exit(0);
                 return;
             }

@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { PanelTitle } from '../../components/layout/PanelTitle';
 import { RuntimeIdentity } from '../../components/business/RuntimeIdentity';
 import { useState } from 'react';
@@ -51,12 +52,16 @@ export function EnvironmentPage({
   refresh: (includeBrowser?: boolean) => void;
 }) {
   const [switching, setSwitching] = useState(false);
-  const [consoleOpened, setConsoleOpened] = useState(false);
   const virtual = record.virtualRuntime;
   const [targetRuntime, setTargetRuntime] = useState(virtual);
   const console = useMutation({
     mutationFn: () => service.openConsole(),
-    onSuccess: () => setConsoleOpened(true),
+    onSuccess: () =>
+      toast.success(
+        import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)
+          ? '开发预览：已模拟打开虚拟机窗口'
+          : '已打开当前虚拟机连接窗口',
+      ),
   });
   const reconfigure = useMutation({
     mutationFn: () => service.begin(targetRuntime),
@@ -68,6 +73,12 @@ export function EnvironmentPage({
     onSettled: () => refresh(true),
   });
   const loading = checking && !data;
+  const validationIssue =
+    error ||
+    data?.error ||
+    (data && !Array.isArray(data.checks)
+      ? '运行环境检测结果格式无效，请重新检测。'
+      : null);
   const busy =
     checking || console.isPending || reconfigure.isPending || power.isPending;
   const running = data?.state === 'Running' || data?.state === 'Paused';
@@ -161,10 +172,7 @@ export function EnvironmentPage({
             <Button
               className={styles.console}
               disabled={busy}
-              onClick={() => {
-                setConsoleOpened(false);
-                console.mutate();
-              }}
+              onClick={() => console.mutate()}
             >
               <ExternalLink size={17} />
               {console.isPending ? '正在打开…' : '查看桌面'}
@@ -184,21 +192,6 @@ export function EnvironmentPage({
           </Button>
         </div>
       </WorkspacePanel>
-      {(error || power.error || console.error || data?.error) && (
-        <p className={styles.error} role="alert">
-          {power.error?.message ??
-            error ??
-            console.error?.message ??
-            data?.error}
-        </p>
-      )}
-      {consoleOpened && (
-        <p className={styles.notice} role="status">
-          {import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)
-            ? '开发预览：已模拟打开虚拟机窗口'
-            : '已打开当前虚拟机连接窗口'}
-        </p>
-      )}
       <div className={styles.columns}>
         <WorkspacePanel
           className={styles.panel}
@@ -271,9 +264,9 @@ export function EnvironmentPage({
             <ShieldCheck />
             环境校验
           </PanelTitle>
-          <span>
-            当前正式运行环境 · 最近复验{' '}
-            {data ? formatTime(data.at) : '尚未完成'}
+          <span role={validationIssue ? 'alert' : undefined}>
+            {validationIssue ??
+              `当前正式运行环境 · 最近复验 ${data ? formatTime(data.at) : '尚未完成'}`}
           </span>
           <Button
             variant="icon"
@@ -287,7 +280,9 @@ export function EnvironmentPage({
         </header>
         <div className={styles.checks}>
           {checks.map(({ id, title, icon: Icon }) => {
-            const check = data?.checks.find((item) => item.id === id);
+            const check = Array.isArray(data?.checks)
+              ? data.checks.find((item) => item.id === id)
+              : undefined;
             return (
               <CheckRow
                 key={id}
@@ -328,7 +323,6 @@ export function EnvironmentPage({
           target={targetRuntime}
           onSelect={setTargetRuntime}
           pending={reconfigure.isPending}
-          error={reconfigure.error?.message}
           onClose={() => setSwitching(false)}
           onConfirm={() => reconfigure.mutate()}
         />

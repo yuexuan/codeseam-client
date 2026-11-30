@@ -1,16 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baselineNode, hasNewerVersion, nodeAvailability } from '../src/services/nodes/model.ts';
+import { baselineNode, countryChangeAdvice, hasNewerVersion, nodeAvailability, selectedNodeReadiness, nodeTestProgress } from '../src/services/nodes/model.ts';
 import { createNodesPreview } from '../src/services/nodes/preview.ts';
 
-test('daily selection requires a tested exit in the confirmed country', () => {
+test('daily selection accepts a tested foreign exit with optional advice', () => {
   const node = { status: 'connected', exitIp: '192.0.2.1', countryCode: 'SG' };
   assert.equal(nodeAvailability(node, 'sg').selectable, true);
   assert.equal(nodeAvailability(node, 'us').mismatch, true);
+  assert.equal(nodeAvailability(node, 'us').selectable, true);
+  assert.match(countryChangeAdvice('us', 'SG'), /US → SG.*24 小时/);
+  for (const country of [null, '', 'unknown', 'XX', 'T1', 'SG', 'sg']) {
+    assert.equal(countryChangeAdvice(country, 'SG'), null);
+    assert.equal(countryChangeAdvice('SG', country), null);
+  }
   for (const change of [{countryCode: null}, {exitIp: null}, {status: 'failed'}, {status:'queued'}, {status:'unknown'}]) {
     assert.equal(nodeAvailability({...node, ...change}, 'sg').selectable, false);
   }
-  assert.equal(nodeAvailability(node, null).selectable, false);
+  assert.equal(nodeAvailability(node, null).selectable, true);
 });
 
 test('formal identity and persisted country survive candidate changes and temporary test states', () => {
@@ -20,6 +26,28 @@ test('formal identity and persisted country survive candidate changes and tempor
   assert.equal(baselineNode(record, [candidate, confirmed]).id, 'base');
   assert.equal(baselineNode(record, [candidate, confirmed]).countryCode, 'sg');
   assert.equal(baselineNode(record, [candidate]), undefined);
+});
+
+test('startup repair, setup and daily switching require a measured exit and country', () => {
+  const node = { id: 'sg', latency: 556, countryCode: null, exitIp: null, error: '出口检测超时' };
+  for (const status of ['connected', 'unknown']) {
+    const partial = { ...node, status };
+    const snapshot = { selectedId: node.id, nodes: [partial] };
+    assert.equal(nodeTestProgress(snapshot.nodes, [node.id]), '1/1');
+    assert.equal(nodeAvailability(partial).label, '出口待确认');
+    assert.equal(selectedNodeReadiness(snapshot).ready, false);
+    assert.match(selectedNodeReadiness(snapshot).reason, /延迟已测得.*出口 IP/);
+  }
+  const verified = { ...node, status: 'connected', exitIp: '192.0.2.1', countryCode: 'sg', error: null };
+  for (const countryCode of [null, 'XX', '1A']) {
+    const incomplete = { ...verified, countryCode };
+    assert.equal(nodeAvailability(incomplete).label, '地区待确认');
+    assert.equal(selectedNodeReadiness({selectedId: node.id, nodes: [incomplete]}).ready, false);
+  }
+  const snapshot = { selectedId: node.id, nodes: [verified] };
+  assert.equal(selectedNodeReadiness(snapshot).ready, true);
+  snapshot.nodes.push({ ...node, id: 'other', status: 'queued' });
+  assert.equal(selectedNodeReadiness(snapshot).ready, false);
 });
 
 test('single-node tests preserve unrelated node observations', async () => {

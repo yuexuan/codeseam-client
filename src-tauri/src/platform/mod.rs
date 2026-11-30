@@ -3,5 +3,5 @@ mod windows;
 
 pub(crate) use windows::{
     autostart, browser, claude, credentials, environment, guardian, hyperv, mihomo_process,
-    network, runtime,
+    migration, network, runtime,
 };

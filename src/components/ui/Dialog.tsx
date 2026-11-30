@@ -1,4 +1,10 @@
-import { useEffect, useRef, type DialogHTMLAttributes } from 'react';
+import {
+  useContext,
+  useEffect,
+  useRef,
+  type DialogHTMLAttributes,
+} from 'react';
+import { ToastDialogContext } from './ToastProvider';
 import styles from './Dialog.module.css';
 
 type Props = Omit<
@@ -17,17 +23,20 @@ export function Dialog({
   ...props
 }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
+  const register = useContext(ToastDialogContext);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     const previous = document.activeElement;
     dialog.showModal();
+    const unregister = register?.(dialog);
     return () => {
+      unregister?.();
       dialog.close();
       if (previous instanceof HTMLElement && previous.isConnected)
         previous.focus();
     };
-  }, []);
+  }, [register]);
   return (
     <dialog
       {...props}

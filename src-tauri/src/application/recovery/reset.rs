@@ -1,5 +1,5 @@
 //! 仅重置 CodeSeam 自有资源；最后才移除初始化记录。
-use crate::application::{claude, runtime::management, workbench};
+use crate::application::{claude, runtime::{management, migration}, workbench};
 use crate::{
     infrastructure::vault,
     platform::{environment, network},
@@ -17,6 +17,11 @@ pub fn execute(input: Value) -> Result<String, String> {
     if !local && !virtual_runtime {
         return Err("请至少选择一个环境".into());
     }
+    let formal = workbench::load().ok().flatten();
+    if formal.as_ref().is_some_and(migration::is_to_native) {
+        return Err("请先完成或取消虚拟机到本机的切换".into());
+    }
+    let native_root = formal.as_ref().map(migration::browser_root).transpose()?.flatten();
     let root = vault::dir()?;
     // 创建或复制备份目录前，先拒绝处理目录联接。
     environment::check_reset_directories(&root)?;
@@ -39,10 +44,10 @@ pub fn execute(input: Value) -> Result<String, String> {
         None
     };
     let result = (|| -> Result<(), String> {
-        if let Ok(Some(record)) = workbench::load() {
-            management::observe(&record, "pause_apps")?;
+        if let Some(record) = formal.as_ref() {
+            management::observe(record, "pause_apps")?;
         }
-        let request = json!({"root":root,"local":local,"virtual":virtual_runtime,"backup":backup,"desktop":dirs::desktop_dir()});
+        let request = json!({"root":root,"local":local,"virtual":virtual_runtime,"backup":backup,"desktop":dirs::desktop_dir(),"nativeRoot":native_root});
         environment::reset(&request)?;
         if local {
             for (file, action) in [

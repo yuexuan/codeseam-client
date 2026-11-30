@@ -36,6 +36,17 @@ function Save-GuestConsoleDisplay([string]$VmId, [int]$Width, [int]$Height, [str
     $document.Save($path + '.tmp')
     Move-Item -LiteralPath ($path + '.tmp') -Destination $path -Force
 }
+function Get-GuestConsoleDesktopSize([int]$WorkAreaWidth, [int]$WorkAreaHeight) {
+    # 为宿主桌面和 VMConnect 标题栏、菜单留白，避免默认窗口接近铺满屏幕。
+    # 固定 16:9，并限制大屏/超宽屏的初始桌面大小；向下取整以免超出预算。
+    $widthBudget = [math]::Min([double]1600, [double]($WorkAreaWidth * 0.75))
+    $heightBudget = [math]::Min([double]900, [double]($WorkAreaHeight * 0.75))
+    $units = [math]::Floor([math]::Min([double]($widthBudget / 16), [double]($heightBudget / 9)))
+    return @{
+        Width = [int][math]::Max(200, $units * 16)
+        Height = [int][math]::Max(200, $units * 9)
+    }
+}
 function Set-GuestConsoleDisplay([string]$VmId) {
     Add-Type -AssemblyName System.Windows.Forms
     if (!('CodeSeam.ConsoleDpi' -as [type])) {
@@ -52,10 +63,9 @@ namespace CodeSeam {
     $previous = [CodeSeam.ConsoleDpi]::SetThreadDpiAwarenessContext([IntPtr](-4))
     try {
         $screen = [Windows.Forms.Screen]::PrimaryScreen
-        $width = [math]::Max(200, [math]::Min(8192, [int]($screen.WorkingArea.Width * 0.9)))
-        $height = [math]::Max(200, [math]::Min(8192, [int]($screen.WorkingArea.Height * 0.85)))
+        $size = Get-GuestConsoleDesktopSize $screen.WorkingArea.Width $screen.WorkingArea.Height
         $directory = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'Microsoft\Windows\Hyper-V\Client\1.0'
-        Save-GuestConsoleDisplay $VmId $width $height $directory
+        Save-GuestConsoleDisplay $VmId $size.Width $size.Height $directory
     } finally {
         if ($previous -ne [IntPtr]::Zero) { $null = [CodeSeam.ConsoleDpi]::SetThreadDpiAwarenessContext($previous) }
     }

@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { PanelTitle } from '../../components/layout/PanelTitle';
 import { TabList } from '../../components/ui/TabList';
 import { RuntimeIdentity } from '../../components/business/RuntimeIdentity';
@@ -54,13 +55,12 @@ export function DailyBrowserPage({
   const [dialog, setDialog] = useState<
     'recreate' | 'version' | 'profile' | null
   >(null);
-  const [notice, setNotice] = useState('');
   const tabsId = useId();
   const operation = useMutation({
     mutationFn: (action: DailyBrowserAction) => service.run(action),
     onSuccess: async (_, action) => {
       setDialog(null);
-      setNotice(
+      toast.success(
         action === 'open'
           ? '已通过受管启动器打开 Claude'
           : action === 'verify'
@@ -91,13 +91,11 @@ export function DailyBrowserPage({
     data.checks.length === 6 &&
     data.checks.every((item) => item.status === 'satisfied');
   const at = p?.verification?.measuredAt;
-  const error = checkError ?? operation.error?.message ?? data?.error;
+  const error = checkError ?? data?.error;
   const run = (action: DailyBrowserAction) => {
-    setNotice('');
     operation.mutate(action);
   };
   const refresh = () => {
-    setNotice('');
     operation.reset();
     void read().catch(() => {});
   };
@@ -267,14 +265,6 @@ export function DailyBrowserPage({
           <RefreshCw />
         </Button>
       </WorkspacePanel>
-      {(error || notice || data?.notice) && (
-        <p
-          className={error ? styles.error : styles.notice}
-          role={error ? 'alert' : 'status'}
-        >
-          {error || notice || data?.notice}
-        </p>
-      )}
       <div className={styles.columns}>
         <WorkspacePanel
           className={styles.profile}
@@ -448,7 +438,8 @@ export function DailyBrowserPage({
             <p>
               最近浏览器级验证：{at ? formatTime(at) : '尚未验证'}
               <span>·</span>
-              {verified ? '与当前环境基线一致' : '未确认项目需浏览器级复验'}
+              {error ??
+                (verified ? '与当前环境基线一致' : '未确认项目需浏览器级复验')}
             </p>
           </div>
         </WorkspacePanel>
@@ -548,11 +539,6 @@ export function DailyBrowserPage({
               </p>
               <p>参数来自最近一次浏览器观测；待验证项不会显示为已受保护。</p>
             </>
-          )}
-          {operation.error && (
-            <p role="alert" className={styles.error}>
-              {operation.error.message}
-            </p>
           )}
         </DetailDialog>
       )}

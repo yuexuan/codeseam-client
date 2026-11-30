@@ -125,45 +125,7 @@ fn test_nodes(
                 if sender.send(summary.clone()).is_err() {
                     break;
                 }
-                // 即使延迟检测接口被阻止，也要继续检测出口地址。
-                let delay = engine.node(index).and_then(|node| {
-                    engine.delay(index, node["name"].as_str().ok_or("节点名称无效")?)
-                });
-                let result = test_proxy(&GeneralProxy {
-                    protocol: "http".into(),
-                    server: "127.0.0.1".into(),
-                    port: engine.ports[index],
-                    username: String::new(),
-                    password: String::new(),
-                });
-                match result {
-                    Ok((latency, ip, country)) => {
-                        summary.latency = Some(delay.unwrap_or(latency));
-                        summary.exit_ip = Some(ip);
-                        summary.country_code = country.clone();
-                        summary.region = country.map(|code| match code.as_str() {
-                            "sg" => "新加坡".into(),
-                            "hk" => "香港".into(),
-                            "us" => "美国".into(),
-                            "jp" => "日本".into(),
-                            "tw" => "台湾".into(),
-                            "de" => "德国".into(),
-                            "gb" => "英国".into(),
-                            _ => code.to_uppercase(),
-                        });
-                        summary.status = "connected".into();
-                    }
-                    Err(error) => {
-                        summary.latency = delay.ok();
-                        summary.status = if summary.latency.is_some() {
-                            "connected"
-                        } else {
-                            "failed"
-                        }
-                        .into();
-                        summary.error = Some(error);
-                    }
-                }
+                probe_node(engine, index, &mut summary);
                 if sender.send(summary).is_err() {
                     break;
                 }
@@ -182,6 +144,50 @@ fn test_nodes(
     progress(read()?);
     Ok(())
 }
+pub(super) fn probe_node(engine: &mihomo::Engine, index: usize, summary: &mut NodeSummary) {
+    // 即使延迟检测接口被阻止，也要继续检测出口地址。
+    let delay = engine
+        .node(index)
+        .and_then(|node| engine.delay(index, node["name"].as_str().ok_or("节点名称无效")?));
+    match test_listener(engine.ports[index]) {
+        Ok((latency, ip, country)) => {
+            summary.latency = Some(delay.unwrap_or(latency));
+            summary.error = None;
+            summary.exit_ip = Some(ip);
+            summary.country_code = country.clone();
+            summary.region = country.map(|code| match code.as_str() {
+                "sg" => "新加坡".into(),
+                "hk" => "香港".into(),
+                "us" => "美国".into(),
+                "jp" => "日本".into(),
+                "tw" => "台湾".into(),
+                "de" => "德国".into(),
+                "gb" => "英国".into(),
+                _ => code.to_uppercase(),
+            });
+            summary.status = if summary.country_code.is_some() {
+                "connected"
+            } else {
+                "unknown"
+            }
+            .into();
+        }
+        Err(error) => {
+            summary.exit_ip = None;
+            summary.country_code = None;
+            summary.region = None;
+            summary.latency = delay.ok();
+            summary.status = if summary.latency.is_some() {
+                "unknown"
+            } else {
+                "failed"
+            }
+            .into();
+            summary.error = Some(error);
+        }
+    }
+}
+
 pub(crate) fn verify_runtime_exit(expected: &NodeSummary) -> Result<(), String> {
     let config = {
         let _guard = store_lock()?;
@@ -196,17 +202,21 @@ pub(crate) fn verify_runtime_exit(expected: &NodeSummary) -> Result<(), String> 
         native_config(record)
     };
     let engine = mihomo::Engine::start(&[config])?;
-    let (_, ip, country) = test_proxy(&GeneralProxy {
-        protocol: "http".into(),
-        server: "127.0.0.1".into(),
-        port: engine.ports[0],
-        username: String::new(),
-        password: String::new(),
-    })?;
+    let (_, ip, country) = test_listener(engine.ports[0])?;
     if Some(&ip) != expected.exit_ip.as_ref() || country != expected.country_code {
         return Err("实际出口与当前节点目标不一致，请返回节点页重新测速".into());
     }
     with_selected(expected, || Ok(()))
+}
+
+pub(super) fn test_listener(port: u16) -> Result<(u32, String, Option<String>), String> {
+    test_proxy(&GeneralProxy {
+        protocol: "http".into(),
+        server: "127.0.0.1".into(),
+        port,
+        username: String::new(),
+        password: String::new(),
+    })
 }
 
 pub(super) fn test_proxy(proxy: &GeneralProxy) -> Result<(u32, String, Option<String>), String> {
@@ -237,24 +247,19 @@ pub(super) fn test_proxy(proxy: &GeneralProxy) -> Result<(u32, String, Option<St
         .timeout(Duration::from_secs(6))
         .build()
         .map_err(|_| "测试请求失败")?;
-    detect_exit(
-        &client,
-        &[
-            "https://www.cloudflare.com/cdn-cgi/trace",
-            "https://speed.cloudflare.com/cdn-cgi/trace",
-        ],
-    )
+    detect_exit(&client, EXIT_TRACE_ENDPOINTS.split_whitespace())
 }
-pub(super) fn detect_exit(
+pub(super) fn detect_exit<'a>(
     client: &reqwest::blocking::Client,
-    endpoints: &[&str],
+    endpoints: impl IntoIterator<Item = &'a str>,
 ) -> Result<(u32, String, Option<String>), String> {
     let mut error = "出口检测失败".to_owned();
+    let mut partial = None;
     for endpoint in endpoints {
         let started = std::time::Instant::now();
         let result = (|| {
             let response = client
-                .get(*endpoint)
+                .get(endpoint)
                 .send()
                 .and_then(|r| r.error_for_status())
                 .map_err(|e| {
@@ -271,26 +276,30 @@ pub(super) fn detect_exit(
                 .take(16384)
                 .read_to_string(&mut text)
                 .map_err(|_| "出口结果无法读取".to_owned())?;
-            let ip = text
-                .lines()
-                .find_map(|line| line.strip_prefix("ip="))
-                .filter(|ip| ip.parse::<std::net::IpAddr>().is_ok())
-                .ok_or("未取得出口 IP")?;
-            let country = text
-                .lines()
-                .find_map(|line| line.strip_prefix("loc="))
-                .filter(|code| code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase()))
+            let mut ips = text.lines().filter_map(|line| line.strip_prefix("ip="));
+            let ip = ips
+                .next()
+                .and_then(|value| value.parse::<std::net::IpAddr>().ok())
+                .filter(|_| ips.next().is_none())
+                .ok_or("未取得唯一有效的出口 IP")?;
+            let mut locations = text.lines().filter_map(|line| line.strip_prefix("loc="));
+            let country = locations
+                .next()
+                .filter(|code| known_country(code) && locations.next().is_none())
                 .map(str::to_lowercase);
             Ok((
                 started.elapsed().as_millis().min(u32::MAX as u128) as u32,
-                ip.into(),
+                ip.to_string(),
                 country,
             ))
         })();
         match result {
-            Ok(exit) => return Ok(exit),
+            Ok(exit) if exit.2.is_some() => return Ok(exit),
+            Ok(exit) => {
+                partial.get_or_insert(exit);
+            }
             Err(reason) => error = reason,
         }
     }
-    Err(error)
+    partial.ok_or(error)
 }

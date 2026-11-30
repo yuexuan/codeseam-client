@@ -1,79 +1,159 @@
-.main {
+.viewport {
   display: grid;
-  place-items: safe center;
-  padding-block: var(--space-6);
+  place-items: center;
+  min-height: 100dvh;
 }
-.content {
-  width: min(100%, 54rem);
+.window {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 560px);
+  height: min(100dvh, 506px);
+  background: var(--surface-solid);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: hidden;
 }
-.intro {
-  text-align: center;
-}
-.intro > header {
-  justify-content: center;
-}
-.runtime {
+.titlebar {
   display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  margin: var(--space-4) 0 var(--space-6);
-  color: var(--secondary);
-  font-size: var(--font-sm);
+  justify-content: space-between;
+  padding: 10px 12px 10px 22px;
+  user-select: none;
+}
+.titlebar span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.titlebar img {
+  width: 28px;
+  pointer-events: none;
+}
+.titlebar button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+}
+.titlebar :where(button:hover) {
+  background: var(--hover);
+}
+.body {
+  flex: 1;
+  overflow: auto;
+  padding: 18px 28px 0;
   overflow-wrap: anywhere;
 }
-.runtime svg {
+.body h1 {
+  margin: 0;
+  font-size: clamp(26px, 5vw, 32px);
+  line-height: 1.3;
+  letter-spacing: var(--title-tracking);
+}
+.body p {
+  margin: 6px 0 0;
+  color: var(--secondary);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.environment {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 17px;
+  font-weight: 600;
+  font-size: 15px;
+}
+.environment svg,
+.spinner {
   color: var(--brand);
 }
-.progress,
-.recovery {
-  padding: var(--space-4) var(--space-5);
+.track {
+  display: flex;
+  gap: 4px;
+  margin: 22px 0 10px;
+}
+.track span {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--separator);
+}
+.track .done {
+  background: var(--brand);
+}
+.track .current {
+  background: linear-gradient(90deg, var(--brand), var(--badge-fill));
 }
 .steps {
   list-style: none;
-  padding: 0;
   margin: 0;
+  padding: 0;
 }
 .steps li {
-  padding-block: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 2px;
+  min-height: 48px;
+  font-size: 17px;
 }
 .steps li + li {
   border-top: 1px solid var(--separator);
 }
-.recovery {
-  margin-top: var(--space-4);
-  font-size: var(--font-sm);
-  overflow-wrap: anywhere;
+.steps p {
+  margin-top: 2px;
 }
-.recovery p {
-  margin: 0 0 var(--space-4);
-  line-height: 1.6;
+.success {
+  color: var(--success);
 }
-.error {
+.wait {
+  color: var(--line-strong);
+}
+.warning {
   color: var(--danger);
 }
-.actions {
-  display: flex;
-  gap: var(--space-3);
-  flex-wrap: wrap;
+.spinner {
+  animation: spin 1s linear infinite;
 }
-.actions + p {
-  margin-top: var(--space-4);
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
-.recovery p:last-child {
-  margin-bottom: 0;
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
 }
 .footer {
   display: flex;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  width: 100%;
+  justify-content: space-between;
+  align-items: end;
+  gap: 8px;
+  margin: 0 28px;
+  padding: 14px 0;
   color: var(--muted);
-  font-size: var(--font-xs);
 }
-@media (width <= 700px) {
-  .progress {
-    padding-inline: var(--space-3);
-  }
+.footer:has(.actions) {
+  border-top: 1px solid var(--separator);
+}
+.footer small {
+  font-size: 12px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.actions button {
+  min-width: 0;
+  font-size: 15px;
+  padding: 8px 14px;
 }

@@ -33,6 +33,12 @@
 .nodesShell .steps {
   padding-bottom: 2px;
 }
+.nodesShell .customSteps {
+  width: min(66%, 65rem);
+  margin: 0 auto;
+  padding-inline: 0;
+  padding-bottom: var(--space-3);
+}
 .steps ol {
   padding: 0;
   margin: 0;
@@ -112,6 +118,9 @@ li[aria-current] .number {
   color: var(--danger);
 }
 @media (width <= 900px) {
+  .nodesShell .customSteps {
+    width: calc(100% - 2 * var(--page-gutter));
+  }
   .steps {
     padding-inline: var(--page-gutter);
   }

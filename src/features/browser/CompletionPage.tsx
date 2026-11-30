@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { Select } from '../../components/ui/Select';
 import { TextInput } from '../../components/ui/TextInput';
 import { WizardHeader } from '../../components/layout/WizardHeader';
@@ -77,6 +78,8 @@ export function CompletionPage({
       app === 'web'
         ? service.open(virtualRuntime, p.browserId)
         : service.entry(virtualRuntime, p.browserId, app),
+    onSuccess: () =>
+      toast.success('已请求通过当前运行环境的专用浏览器打开入口。'),
   });
   const rows = [
     {
@@ -254,16 +257,6 @@ export function CompletionPage({
           <p className={styles.hint}>
             CodeSeam 不读取密码、Cookie 或登录 Token。
           </p>
-          {(finish.error || open.error) && (
-            <p role="alert" className={styles.error}>
-              {(finish.error || open.error)?.message}
-            </p>
-          )}
-          {open.isSuccess && (
-            <p role="status" className={styles.hint}>
-              已请求通过当前运行环境的专用浏览器打开入口。
-            </p>
-          )}
         </Surface>
       </div>
       <WizardActions>

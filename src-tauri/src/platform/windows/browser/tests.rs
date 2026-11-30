@@ -129,7 +129,7 @@ fn native_browser_probe_live() {
     drop(engine);
     let root = crate::infrastructure::vault::dir().unwrap();
     let timezone = crate::application::runtime::timezone_target(&node).unwrap();
-    let mut request = serde_json::json!({"root":root.join("Browser/native-live-probe"),"action":"prepare","browser":"edge","nodeId":node.id,"nodeName":node.name,"exitIp":node.exit_ip,"timezoneTarget":timezone,"nodeConfig":config,"mihomo":super::mihomo_process::binary_path(&root.join("mihomo")),"desktopPath":root.join("Browser/native-live-probe/Shortcuts"),"worker":super::WORKER});
+    let mut request = serde_json::json!({"root":root.join("Browser/native-live-probe"),"action":"prepare","browser":"edge","nodeId":node.id,"nodeName":node.name,"exitIp":node.exit_ip,"timezoneTarget":timezone,"nodeConfig":config,"mihomo":super::mihomo_process::binary_path(&root.join("mihomo")),"desktopPath":root.join("Browser/native-live-probe/Shortcuts"),"worker":super::worker()});
     let script = format!("$request=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}')) | ConvertFrom-Json\n{}", base64::engine::general_purpose::STANDARD.encode(request.to_string()), super::DRIVER);
     let result: serde_json::Value =
         powershell::run_script_with_timeout(script.as_bytes(), std::time::Duration::from_secs(240))

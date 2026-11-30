@@ -3,14 +3,16 @@ import type { BrowserSnapshot, DailyBrowserDetails } from '../browser/daily';
 import {
   commands,
   type CleanupReport,
+  type NodeSnapshot,
   type RuntimeReport,
 } from '../../bindings/commands';
 import { call } from '../../core/ipc/call';
 import { type BrowserResult, createBrowserPreview } from '../browser';
 import type { EnvironmentDetails } from '../runtime/environment';
+import type { ExitProgress, ExitResult } from './exit';
 export interface AppProcess {
   count: number;
-  installed: boolean;
+  installed: boolean | null;
   protection?: 'covered' | 'uncovered' | 'idle';
   instances?: {
     id: number;
@@ -24,7 +26,8 @@ export interface AppProcess {
 export interface WorkbenchRecord {
   schema: number;
   baselineVersion?: number;
-  nodeCountry?: { code: string; region: string | null };
+  previousBaseline?: { countryCode?: string | null };
+  nodeCountry?: { code: string | null; region: string | null };
   confirmedAt: string;
   alias: string;
   region: string;
@@ -62,7 +65,18 @@ export interface WorkbenchRecord {
     virtualRuntime: boolean;
     startedAt: string;
     backup: string;
+    migration?: RuntimeMigration;
   } | null;
+}
+export interface RuntimeMigration {
+  id: string;
+  browser: string;
+  counts: { browser: number; code: number; desktop: number };
+  nodeId?: string;
+  restored?: boolean;
+  verified?: boolean;
+  loginOpened?: boolean;
+  loginConfirmed?: boolean;
 }
 export interface Confirmation {
   alias: string;
@@ -95,10 +109,11 @@ export interface WorkbenchService {
     app: 'web' | 'code' | 'desktop',
     action: 'start' | 'stop',
   ): Promise<WorkbenchRecord>;
-  recover(): Promise<WorkbenchRecord>;
+  recover(verifyBrowserVersion?: boolean): Promise<WorkbenchRecord>;
   prepareExit(
     force: boolean,
-  ): Promise<{ stopped: boolean; remaining: { id: number; app: string }[] }>;
+    progress?: (event: ExitProgress) => void,
+  ): Promise<ExitResult>;
   preferences(): Promise<{ startup: boolean; registered: boolean }>;
   history(
     cursor?: string,
@@ -118,6 +133,7 @@ async function operation(action: string, payload: unknown = {}) {
     open: '打开 Claude',
     install_code: '打开 Claude Code 安装页',
     install_desktop: '打开 Claude Desktop 下载页',
+    exit_prepare: '退出 CodeSeam',
   };
   return call(labels[action] ?? '工作台操作', async () => {
     const result = await commands.workbenchOperation(
@@ -155,8 +171,19 @@ export const nativeWorkbench: WorkbenchService = {
   open: () => operation('open'),
   install: (app) => operation(`install_${app}`),
   app: (app, action) => operation(`app_${action}`, { app }),
-  recover: () => operation('guardian_recover'),
-  prepareExit: (force) => operation('exit_prepare', { force }),
+  recover: (verifyBrowserVersion = false) =>
+    operation('guardian_recover', { verifyBrowserVersion }),
+  async prepareExit(force, progress) {
+    // 调用前先订阅事件，确保首个阶段也能更新对话框。
+    const stop = await listen<ExitProgress>('exit-progress', (event) =>
+      progress?.(event.payload),
+    );
+    try {
+      return await operation('exit_prepare', { force });
+    } finally {
+      stop();
+    }
+  },
   preferences: () => operation('preferences'),
   setStartup: (enabled) => operation('startup_preference', { enabled }),
   history: (cursor) => operation('guardian_history', { cursor }),
@@ -167,6 +194,7 @@ export function createWorkbenchPreview(
   probes?: {
     environment: () => Promise<EnvironmentDetails>;
     browser: () => Promise<DailyBrowserDetails>;
+    nodes?: () => Promise<NodeSnapshot>;
   },
 ): WorkbenchService {
   const key = `codeseam-preview-workbench-${scenario}`;
@@ -197,7 +225,31 @@ export function createWorkbenchPreview(
       save();
       return record;
     },
-    async prepareExit() {
+    async prepareExit(force, progress) {
+      const current = await this.read();
+      if (!current?.virtualRuntime)
+        progress?.({ step: 'runtime', status: 'skipped' });
+      for (const step of ['apps', 'runtime', 'guardian'] as const) {
+        if (step === 'runtime' && !current?.virtualRuntime) {
+          continue;
+        }
+        progress?.({ step, status: 'running' });
+        await new Promise((resolve) => setTimeout(resolve, 900));
+        if (step === 'apps' && scenario === 'exit-waiting' && !force) {
+          progress?.({ step, status: 'waiting' });
+          return {
+            stopped: false,
+            remaining: [
+              { id: 17, app: 'desktop' },
+              { id: 18, app: 'desktop' },
+              { id: 19, app: 'code' },
+            ],
+          };
+        }
+        if (step === 'runtime' && scenario === 'exit-error')
+          throw new Error('虚拟机关机尚未完成，请重试。');
+        progress?.({ step, status: 'completed' });
+      }
       return { stopped: true, remaining: [] };
     },
     async preferences() {
@@ -255,6 +307,9 @@ export function createWorkbenchPreview(
         input.virtualRuntime !== previous.reconfiguration.virtualRuntime
       )
         throw new Error('目标运行环境与切换选择不一致');
+      const migration = previous?.reconfiguration?.migration;
+      if (migration && !migration.loginConfirmed)
+        throw new Error('请先完成本机验收并确认登录状态');
       const baseline = await createBrowserPreview(
         scenario === 'runtime' ? 'runtime' : 'default',
       ).confirm(input.virtualRuntime, input.browser);
@@ -270,6 +325,17 @@ export function createWorkbenchPreview(
           baseline.profile.verification.observed.timezone = 'Asia/Singapore';
         }
       }
+      const migratedNode =
+        migration &&
+        (await probes?.nodes?.())?.nodes.find(
+          (node) => node.id === migration.nodeId,
+        );
+      if (migratedNode) {
+        baseline.profile.nodeId = migratedNode.id;
+        baseline.profile.nodeName = migratedNode.name;
+        if (baseline.profile.verification && migratedNode.exitIp)
+          baseline.profile.verification.exitIp = migratedNode.exitIp;
+      }
       record = {
         schema: 1,
         baselineVersion: previous ? (previous.baselineVersion ?? 1) + 1 : 1,
@@ -277,6 +343,9 @@ export function createWorkbenchPreview(
         alias: input.alias.trim(),
         region: input.region,
         virtualRuntime: input.virtualRuntime,
+        nodeCountry: migratedNode
+          ? { code: migratedNode.countryCode, region: migratedNode.region }
+          : undefined,
         baseline,
         runtime: null,
         cleanup: {

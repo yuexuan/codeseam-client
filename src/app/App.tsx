@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { ExitProvider } from './ExitDialog';
+import { toast } from '../components/ui/toast';
 import {
   QueryClient,
+  MutationCache,
+  QueryCache,
   QueryClientProvider,
   useQuery,
 } from '@tanstack/react-query';
@@ -19,6 +22,7 @@ import { PreflightPage } from '../features/preflight/PreflightPage';
 import { usePreflight } from '../features/preflight/usePreflight';
 import { NodesPage } from '../features/nodes/NodesPage';
 import { nativeNodes } from '../services/nodes';
+import { selectedNodeReadiness } from '../services/nodes/model';
 import { createNodesPreview } from '../services/nodes/preview';
 import styles from './App.module.css';
 import { RuntimePage } from '../features/runtime/RuntimePage';
@@ -30,6 +34,7 @@ import {
   createRuntimeEnvironmentPreview,
 } from '../services/runtime/environment';
 import { RuntimeReconfiguration } from './RuntimeReconfiguration';
+import { NativeRuntimeMigration } from './NativeRuntimeMigration';
 import { ClaudePage } from '../features/claude/ClaudePage';
 import { nativeClaude, createClaudePreview } from '../services/claude';
 import { BrowserPage } from '../features/browser/BrowserPage';
@@ -41,6 +46,18 @@ import {
 import { CompletionPage } from '../features/browser/CompletionPage';
 import { DailyWorkspace } from './DailyWorkspace';
 import { WorkspaceStartup } from './WorkspaceStartup';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import {
+  editStartupNodes,
+  focusNodeEditor,
+  nativeNodeEditor,
+  nodeEditorLabel,
+} from '../core/platform/nodeEditorWindow';
+import { NodeEditorDialog } from '../features/nodes/NodeEditorDialog';
+import {
+  editStartupNodesPreview,
+  focusNodeEditorPreview,
+} from './nodeEditorPreview';
 import {
   nativeDailyBrowser,
   createDailyBrowserPreview,
@@ -63,6 +80,7 @@ const workbench: WorkbenchService =
         {
           environment: () => environment.read(),
           browser: () => dailyBrowser.read(),
+          nodes: () => nodes.read(),
         },
       )
     : nativeWorkbench;
@@ -86,13 +104,30 @@ const environment = preview
       nodes,
     )
   : nativeRuntimeEnvironment;
-const reconfigurationRuntime = preview ? createRuntimePreview() : nativeRuntime;
+const reconfigurationRuntime = preview
+  ? createRuntimePreview(
+      async () => selectedNodeReadiness(await nodes.read()).selected,
+    )
+  : nativeRuntime;
 const controls = native ? nativeWindow : previewWindow;
 const dailyBrowser = preview
   ? createDailyBrowserPreview(() => workbench.read(), scenario ?? 'default')
   : nativeDailyBrowser;
-const createClient = () =>
-  new QueryClient({
+const createClient = () => {
+  const pollingErrors = new WeakMap<object, string>();
+  return new QueryClient({
+    mutationCache: new MutationCache({ onError: toast.error }),
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (query.meta?.polling) {
+          const message = String(error);
+          if (pollingErrors.get(query) === message) return;
+          pollingErrors.set(query, message);
+        }
+        toast.error(error);
+      },
+      onSuccess: (_, query) => pollingErrors.delete(query),
+    }),
     defaultOptions: {
       queries: {
         networkMode: 'always',
@@ -104,6 +139,7 @@ const createClient = () =>
       mutations: { networkMode: 'always', retry: false },
     },
   });
+};
 function Content({ onReset }: { onReset: () => void }) {
   const [ready, setReady] = useState<WorkbenchRecord>();
   const [finished, setFinished] = useState<WorkbenchRecord>();
@@ -139,15 +175,7 @@ function Content({ onReset }: { onReset: () => void }) {
     queryKey: ['nodes'],
     queryFn: () => nodes.read(),
   });
-  const selectedNode = nodeState.data?.nodes.find(
-    (n) => n.id === nodeState.data.selectedId,
-  );
-  const nodeReady =
-    selectedNode?.status === 'connected' &&
-    !!selectedNode.exitIp &&
-    !nodeState.data?.nodes.some(
-      (n) => n.status === 'testing' || n.status === 'queued',
-    );
+  const { ready: nodeReady } = selectedNodeReadiness(nodeState.data);
 
   if (saved.isPending)
     return (
@@ -166,6 +194,27 @@ function Content({ onReset }: { onReset: () => void }) {
   const daily = finished ?? saved.data;
   const candidate =
     switchRecord ?? (daily?.reconfiguration ? daily : undefined);
+  const completeReconfiguration = (record: WorkbenchRecord) => {
+    setReady(undefined);
+    setFinished(record);
+    setSwitchRecord(undefined);
+  };
+  if (
+    candidate?.virtualRuntime &&
+    candidate.reconfiguration?.virtualRuntime === false
+  )
+    return (
+      <NativeRuntimeMigration
+        record={candidate}
+        nodes={nodes}
+        runtime={reconfigurationRuntime}
+        environment={environment}
+        workbench={workbench}
+        controls={controls}
+        preview={preview}
+        onComplete={completeReconfiguration}
+      />
+    );
   if (candidate)
     return (
       <RuntimeReconfiguration
@@ -177,11 +226,7 @@ function Content({ onReset }: { onReset: () => void }) {
         claude={claude}
         controls={controls}
         preview={preview}
-        onComplete={(record) => {
-          setReady(undefined);
-          setFinished(record);
-          setSwitchRecord(undefined);
-        }}
+        onComplete={completeReconfiguration}
       />
     );
   if (daily)
@@ -192,9 +237,13 @@ function Content({ onReset }: { onReset: () => void }) {
           environment={environment}
           workbench={workbench}
           controls={controls}
-          preview={preview}
           onReady={setReady}
-          nodes={nodes}
+          editNodes={
+            preview
+              ? () => editStartupNodesPreview(nodes, environment)
+              : editStartupNodes
+          }
+          focusEditor={preview ? focusNodeEditorPreview : focusNodeEditor}
           onRepaired={(record) => {
             setFinished(record);
             setReady(undefined);
@@ -321,6 +370,28 @@ function Content({ onReset }: { onReset: () => void }) {
 export function App() {
   const [client] = useState(createClient);
   const [epoch, setEpoch] = useState(0);
+  const editorWindow = native && getCurrentWindow().label === nodeEditorLabel;
+  const editorPreview =
+    preview && new URLSearchParams(location.search).get('editor') === 'nodes';
+  if (editorWindow || editorPreview) {
+    const session =
+      editorPreview && window.opener?.location.origin === location.origin
+        ? (window.opener as Window).nodeEditorPreview
+        : undefined;
+    if (editorPreview && !session)
+      return <p role="alert">请从启动页打开节点编辑窗口。</p>;
+    return (
+      <QueryClientProvider client={client}>
+        <NodeEditorDialog
+          service={session?.service ?? nativeNodes}
+          apply={session?.apply ?? nativeRuntimeEnvironment.repairNode}
+          onApplied={session?.onApplied ?? nativeNodeEditor.applied}
+          onClose={session ? () => window.close() : nativeNodeEditor.close}
+          guardClose={editorWindow ? nativeNodeEditor.guardClose : undefined}
+        />
+      </QueryClientProvider>
+    );
+  }
   if (!native && !preview)
     return (
       <div className={styles.unsupported}>

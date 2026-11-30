@@ -21,7 +21,7 @@
 }
 .statusBar > div + div {
   border-left: 1px solid var(--line);
-  padding-left: 5rem;
+  padding-left: clamp(1rem, 3vw, 3.6rem);
 }
 .statusBar > div:first-child {
   padding-right: 2rem;
@@ -54,14 +54,14 @@
 .apps {
   position: relative;
   z-index: 2;
-  padding: 0.5rem 1.4rem 1rem;
+  padding: 0 1.4rem 1rem;
   min-height: 8.43rem;
   flex-shrink: 0;
 }
 .appGrid {
   display: grid;
   grid-template-columns: minmax(0, 0.96fr) minmax(0, 0.99fr) minmax(0, 1.05fr);
-  margin-top: 1.4rem;
+  margin-top: 1rem;
 }
 .app {
   display: flex;
@@ -81,7 +81,9 @@
   width: 3.3rem;
   height: 3.3rem;
   color: var(--brand);
-  background: var(--selected-surface);
+  background: var(--icon-tile);
+  padding: 0.5rem;
+  box-shadow: var(--inset), var(--shadow);
   border-radius: var(--radius-sm);
   object-fit: contain;
 }
@@ -154,16 +156,28 @@
 }
 .processes,
 .risks {
-  padding: 0.65rem 1.35rem 0.55rem;
+  padding: 0 1.35rem 0.55rem;
   min-width: 0;
 }
-.processes {
-  padding-left: 1.7rem;
+.apps > .sectionTitle,
+.processes > .sectionTitle,
+.risks > .sectionTitle,
+.events > header {
+  background: var(--panel-band);
+  border-radius: 1.15rem 1.15rem 0 0;
+  min-height: 3.15rem;
+  padding: 0.5rem 1.35rem;
+  margin-inline: -1.35rem;
+  flex-shrink: 0;
+}
+.appIcon[data-app='code'],
+.processIcon[data-app='code'] {
+  background: var(--code-tile);
 }
 .stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  margin: 0.8rem 0 0.6rem;
+  margin: 0.55rem 0 0.6rem;
 }
 .stats > div {
   text-align: center;
@@ -196,10 +210,12 @@
 .processIcon {
   color: var(--brand);
   object-fit: contain;
-  background: var(--selected-surface);
+  background: var(--icon-tile);
+  box-shadow: var(--inset), var(--shadow);
   border-radius: var(--radius-sm);
   width: 2.35rem;
   height: 2rem;
+  padding: 0.3rem;
 }
 .processRows span {
   display: flex;
@@ -235,9 +251,11 @@
   color: var(--success);
 }
 .events {
-  padding: 0.65rem 1.4rem 0.8rem;
-  min-height: 16rem;
-  overflow: auto;
+  padding: 0 1.4rem 0.8rem;
+  min-height: 12rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   flex: 1;
 }
 .events > header {
@@ -256,6 +274,8 @@
 .events ol {
   list-style: none;
   padding: 0 0 0 3rem;
+  overflow: auto;
+  scrollbar-width: thin;
   margin: 0.8rem 0 0;
 }
 .events li {
@@ -420,7 +440,10 @@
   color: var(--on-primary);
   background: var(--primary-fill);
 }
-.split.primary button:hover {
+.split button:disabled {
+  opacity: 0.62;
+}
+.split.primary button:hover:enabled {
   background: var(--hover);
 }
 .statusBar > div > svg {
@@ -465,7 +488,7 @@
     order: 4;
   }
   .middle {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
   }
   .app {
     flex-wrap: wrap;
@@ -482,7 +505,7 @@
     min-height: 15rem;
   }
   .events {
-    min-height: 15rem;
+    min-height: 10rem;
   }
 }
 

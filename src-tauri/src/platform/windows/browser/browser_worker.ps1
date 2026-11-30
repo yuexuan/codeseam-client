@@ -1,4 +1,4 @@
-param([ValidateSet('verify','open','inspect','install_code','install_desktop')][string]$Mode = 'open', [string]$ResultPath)
+param([ValidateSet('verify','open','inspect','install_code','install_desktop','migration_login')][string]$Mode = 'open', [string]$ResultPath)
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $browserProcess = $null
@@ -14,6 +14,7 @@ function Get-LaunchUrl([string]$Action) {
         'install_code' { 'https://claude.com/product/claude-code' }
         'install_desktop' { 'https://claude.ai/download' }
         'open' { 'https://claude.ai/' }
+        'migration_login' { 'https://claude.ai/' }
         default { throw '不支持的浏览器入口' }
     }
 }
@@ -202,7 +203,7 @@ try {
         $script:messageId = 0
         $trace = $null
         $navigationErrors = @()
-        foreach ($endpoint in @('https://www.cloudflare.com/cdn-cgi/trace','https://speed.cloudflare.com/cdn-cgi/trace')) {
+        foreach ($endpoint in ('__EXIT_TRACE_ENDPOINTS__' -split '\s+')) {
             $navigation = Invoke-Cdp 'Page.navigate' @{url=$endpoint}
             if ($navigation.errorText) { $navigationErrors += $navigation.errorText; continue }
             $deadline = [DateTime]::UtcNow.AddSeconds(22)

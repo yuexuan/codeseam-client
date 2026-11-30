@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -12,7 +13,6 @@ export function useWorkbench(
 ) {
   const [record, setRecord] = useState(initial);
   const client = useQueryClient();
-  const [backgroundError, setBackgroundError] = useState('');
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 3000);
@@ -21,14 +21,16 @@ export function useWorkbench(
   const refresh = useMutation({
     mutationFn: (scope: CheckScope | void) => service.refresh(scope || 'all'),
     onSuccess: (updated) => {
-      setBackgroundError('');
       setRecord(updated);
     },
   });
   const open = useMutation({
     mutationFn: (app: 'web' | 'code' | 'desktop') =>
       app === 'web' ? service.open() : service.install(app),
-    onSuccess: setRecord,
+    onSuccess: (updated, app) => {
+      setRecord(updated);
+      if (app !== 'web') toast.success('已请求打开官方安装入口。');
+    },
   });
   const control = useMutation({
     mutationFn: ({
@@ -41,7 +43,8 @@ export function useWorkbench(
     onSuccess: setRecord,
   });
   const recover = useMutation({
-    mutationFn: () => service.recover(),
+    mutationFn: (verifyBrowserVersion: boolean) =>
+      service.recover(verifyBrowserVersion),
     onSuccess: setRecord,
   });
   const started = useRef(false);
@@ -62,15 +65,14 @@ export function useWorkbench(
             if (
               active &&
               next.confirmedAt === initial.confirmedAt &&
-              next.baselineVersion === initial.baselineVersion
+              next.baselineVersion === record.baselineVersion
             ) {
-              setBackgroundError('');
               setRecord(next);
               void client.invalidateQueries({ queryKey: ['nodes'] });
             }
           },
           (error) => {
-            if (active) setBackgroundError(error);
+            if (active) toast.error(error);
           },
         )
         .then((unsubscribe) => {
@@ -78,7 +80,7 @@ export function useWorkbench(
           else unsubscribe();
         })
         .catch((error) => {
-          if (active) setBackgroundError(String(error));
+          if (active) toast.error(error);
         });
     } else {
       const timer = window.setInterval(() => runCheck(), 2 * 60 * 60 * 1000);
@@ -88,7 +90,7 @@ export function useWorkbench(
       active = false;
       stop?.();
     };
-  }, [initial.confirmedAt, initial.baselineVersion, service, runCheck, client]);
+  }, [initial.confirmedAt, record.baselineVersion, service, runCheck, client]);
   const p = record.baseline.profile;
   const guardianAt = record.guardian?.at;
   const heartbeat = guardianAt
@@ -156,6 +158,7 @@ export function useWorkbench(
     !observation?.error &&
     (record.virtualRuntime
       ? !!environment?.online &&
+        Array.isArray(environment.checks) &&
         ['exit', 'dns', 'browser'].every((id) =>
           environment.checks.some(
             (check) => check.id === id && check.status === 'satisfied',
@@ -167,12 +170,6 @@ export function useWorkbench(
   const exitIp = current?.node.exitIp ?? environment?.exitIp;
   const nodeName =
     current?.node.name ?? (environment?.exitIp ? p.nodeName : undefined);
-  const error =
-    control.error?.message ||
-    recover.error?.message ||
-    refresh.error?.message ||
-    open.error?.message ||
-    backgroundError;
   const processes =
     unavailable || (record.guardian && !fresh) ? null : observation?.processes;
   const counts = processes
@@ -195,7 +192,7 @@ export function useWorkbench(
     if (offline) return 'Guest 离线';
     if (unavailable) return '状态待确认';
     const app = processes?.[id];
-    if (!app) return '状态待检测';
+    if (!app || (!app.count && app.installed == null)) return '状态待检测';
     if (app.count > 0)
       return app.protection === 'covered' && canLaunch
         ? '运行中 · 已受守护'
@@ -206,7 +203,9 @@ export function useWorkbench(
         : '启动已暂停'
       : app.installed
         ? '未运行'
-        : '未安装';
+        : record.virtualRuntime
+          ? '虚拟机未安装'
+          : '本机未安装';
   };
   const latest = record.events.slice(-7).reverse();
   return {
@@ -226,7 +225,6 @@ export function useWorkbench(
     exitIp,
     nodeName,
     same,
-    error,
     processes,
     counts,
     lastAt,

@@ -51,6 +51,26 @@
   display: grid;
   align-content: start;
 }
+.importToggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 1.2rem;
+  padding: 0.35rem 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+.importToggle > :where(svg:first-child) {
+  width: 1.75rem;
+  height: 1.75rem;
+  color: var(--brand);
+}
+.importToggle > :where(svg:last-child) {
+  margin-left: auto;
+  color: var(--muted);
+}
 .clashForm {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -94,6 +114,12 @@
 }
 .listHeader h2 > svg {
   color: var(--muted);
+}
+.migrationHeader {
+  border-top: 0;
+}
+.nodeRow[data-unavailable] {
+  opacity: 0.62;
 }
 .testButton {
   padding: 0.3rem 1rem;

@@ -15,6 +15,7 @@ pub fn execute(virtual_runtime: bool, browser: String, action: String) -> Result
         "install_desktop",
         "verify",
         "recreate",
+        "migration_login",
     ]
     .contains(&action.as_str())
     {
@@ -23,7 +24,15 @@ pub fn execute(virtual_runtime: bool, browser: String, action: String) -> Result
     if !["", "edge", "chrome"].contains(&browser.as_str()) {
         return Err("不支持的浏览器".into());
     }
-    let runtime_locked = workbench::load()?.is_some_and(|record| {
+    let record = workbench::load()?;
+    if action == "migration_login" && (virtual_runtime || !record.as_ref().is_some_and(|r| {
+        runtime::migration::is_to_native(r)
+            && r["reconfiguration"]["migration"]["verified"] == true
+            && r["reconfiguration"]["migration"]["browser"] == browser
+    })) {
+        return Err("请先完成候选本机环境验收".into());
+    }
+    let runtime_locked = record.as_ref().is_some_and(|record| {
         record["reconfiguration"].is_object()
             || record["nodeRepair"].is_object()
             || record["virtualRuntime"] != virtual_runtime
@@ -34,23 +43,15 @@ pub fn execute(virtual_runtime: bool, browser: String, action: String) -> Result
     }
     if virtual_runtime {
         let snapshot = nodes::read()?;
-        let node = snapshot
-            .nodes
-            .into_iter()
-            .find(|n| {
-                Some(&n.id) == snapshot.selected_id.as_ref()
-                    && n.status == "connected"
-                    && n.exit_ip.is_some()
-            })
-            .ok_or("请先选择并测试当前节点")?;
+        let node = snapshot.selected_verified()?;
         return virtual_runtime::execute(
             "browser_prepare".into(),
-            browser::guest_request(&browser, &action, &node, runtime_locked).to_string(),
+            browser::guest_request(&browser, &action, node, runtime_locked).to_string(),
         );
     }
     let runtime = runtime::read()?;
     if !runtime.confirmed {
-        return Err("请先在第四步确认当前运行环境".into());
+        return Err("请先确认当前本机运行环境".into());
     }
     let timezone = runtime::timezone_target(&runtime.node)
         .ok_or("无法确定所选出口的目标时区，请返回第二步重新测试节点")?;
@@ -59,6 +60,7 @@ pub fn execute(virtual_runtime: bool, browser: String, action: String) -> Result
     let engine = crate::infrastructure::mihomo::Engine::start(&[config.clone()])?;
     engine.node(0)?;
     drop(engine);
+    let profile_root = record.as_ref().map(runtime::migration::browser_root).transpose()?.flatten();
     browser::run_native(
         &browser,
         &action,
@@ -66,5 +68,7 @@ pub fn execute(virtual_runtime: bool, browser: String, action: String) -> Result
         &timezone,
         config,
         runtime_locked,
+        profile_root.as_deref(),
+        record.as_ref().is_some_and(runtime::migration::is_to_native),
     )
 }

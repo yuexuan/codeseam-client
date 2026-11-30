@@ -1,5 +1,6 @@
+import { toast } from '../ui/toast';
 import { WindowActions } from './WindowActions';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Home, Layers, Share2, Orbit, Settings } from 'lucide-react';
 import type { WindowControls } from '../../core/platform/window';
 import logo from '../../assets/codeseam-logo.svg';
@@ -31,9 +32,8 @@ export function WorkspaceShell({
   onNavigate: (destination: WorkspaceDestination) => void;
   navigationLocked?: boolean;
 }) {
-  const [error, setError] = useState('');
   const act = (action: () => Promise<void>) => {
-    void action().catch((reason: Error) => setError(reason.message));
+    void action().catch(toast.error);
   };
   return (
     <div className={styles.shell}>
@@ -75,14 +75,7 @@ export function WorkspaceShell({
           onClose={() => act(controls.close)}
         />
       </header>
-      <main className={styles.main}>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
-        )}
-        {children}
-      </main>
+      <main className={styles.main}>{children}</main>
       {footer}
     </div>
   );

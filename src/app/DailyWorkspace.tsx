@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { toast } from '../components/ui/toast';
+import { useEffect, useState } from 'react';
 import { useAppExit } from './ExitDialog';
 import {
   WorkspaceShell,
@@ -51,6 +52,9 @@ export function DailyWorkspace({
   const showExit = useAppExit();
   const runtimeData = model.observation?.environment;
   const browserSnapshot = model.observation?.browser;
+  useEffect(() => {
+    if (browserSnapshot?.notice) toast.info(browserSnapshot.notice);
+  }, [browserSnapshot?.notice]);
   const [nodesBusy, setNodesBusy] = useState(false);
   const [page, setPage] = useState<WorkspaceDestination>(
     preview && new URLSearchParams(location.search).get('page') === 'settings'
@@ -91,7 +95,7 @@ export function DailyWorkspace({
   };
   return (
     <WorkspaceShell
-      window={window}
+      window={{ ...window, close: async () => showExit() }}
       preview={preview}
       active={page}
       onNavigate={navigate}
@@ -132,7 +136,7 @@ export function DailyWorkspace({
           onReconfigure={onReconfigure}
           data={runtimeData}
           checking={model.refresh.isPending}
-          error={model.refresh.error?.message ?? model.observation?.error}
+          error={model.observation?.error}
           refresh={(includeBrowser) =>
             model.refresh.mutate(includeBrowser ? 'all' : 'runtime')
           }
@@ -143,11 +147,7 @@ export function DailyWorkspace({
           service={browser}
           data={browserSnapshot ? browserDetails(browserSnapshot) : undefined}
           checking={model.refresh.isPending}
-          checkError={
-            model.refresh.error?.message ??
-            model.observation?.error ??
-            undefined
-          }
+          checkError={model.observation?.error ?? undefined}
           refresh={() => model.refresh.mutateAsync('browser')}
         />
       ) : page === '节点与代理' ? (

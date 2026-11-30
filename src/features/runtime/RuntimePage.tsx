@@ -1,3 +1,4 @@
+import { toast } from '../../components/ui/toast';
 import { WizardHeader } from '../../components/layout/WizardHeader';
 import { CheckRow } from '../../components/business/CheckRow';
 import { WizardActions } from '../../components/layout/WizardActions';
@@ -23,6 +24,7 @@ import {
 import type { RuntimeService } from '../../services/runtime';
 import type { RuntimeSetting } from '../../bindings/commands';
 import { Button } from '../../components/ui/Button';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Surface } from '../../components/ui/Surface';
 import styles from './RuntimePage.module.css';
 import { HyperVPage } from './HyperVPage';
@@ -52,6 +54,8 @@ export function RuntimePage({
   onVirtualChange,
   initialMode,
   onBusyChange,
+  migration = false,
+  migrationBrowser,
 }: {
   service: RuntimeService;
   onBack: () => void;
@@ -59,10 +63,16 @@ export function RuntimePage({
   onVirtualChange: (virtual: boolean) => void;
   initialMode?: 'native' | 'virtual';
   onBusyChange?: (busy: boolean) => void;
+  migration?: boolean;
+  migrationBrowser?: {
+    name: string;
+    installed: boolean;
+    pending: boolean;
+    refresh: () => void;
+  };
 }) {
   const client = useQueryClient();
   const [dns, setDns] = useState('cloudflare');
-  const [message, setMessage] = useState('');
   const [phase, setPhase] = useState<
     'choose' | 'native' | 'compatibility' | 'virtual'
   >(
@@ -74,6 +84,8 @@ export function RuntimePage({
   );
   const [mode, setMode] = useState(initialMode ?? 'native');
   const [settingsOpened, setSettingsOpened] = useState(false);
+  const [settingConfirmation, setSettingConfirmation] =
+    useState<RuntimeSetting>();
   const report = useQuery({
     queryKey: ['runtime'],
     queryFn: () => service.read(),
@@ -110,14 +122,14 @@ export function RuntimePage({
       );
     },
     onMutate: () => {
-      setMessage('');
       opening.reset();
       confirmation.reset();
     },
     onSuccess: (updated, setting) => {
+      setSettingConfirmation(undefined);
       client.setQueryData(['runtime'], updated);
       setSettingsOpened(false);
-      setMessage(
+      toast.success(
         setting === 'ipv6'
           ? '已关闭全部可配置网卡的 IPv6；系统级配置将在重启后完全生效。'
           : '设置已应用，并已重新读取本机环境。',
@@ -134,13 +146,11 @@ export function RuntimePage({
     confirmation.isPending ||
     opening.isPending ||
     applying.isPending;
-  const error =
-    report.error ?? confirmation.error ?? opening.error ?? applying.error;
   const refresh = () => {
     confirmation.reset();
     opening.reset();
     applying.reset();
-    setMessage('');
+    migrationBrowser?.refresh();
     void report.refetch().then((result) => {
       if (result.isSuccess) setSettingsOpened(false);
     });
@@ -173,11 +183,19 @@ export function RuntimePage({
       className={`${styles.page} ${phase === 'native' ? styles.native : ''}`}
     >
       <WizardHeader
-        title={phase === 'choose' ? '运行环境' : '运行环境 · 本机运行'}
+        title={
+          migration
+            ? '准备本机'
+            : phase === 'choose'
+              ? '运行环境'
+              : '运行环境 · 本机运行'
+        }
         description={
-          phase === 'choose'
-            ? '根据已选出口，检查系统环境并选择运行方式。'
-            : '自动检测本机系统是否与当前节点匹配，全部达标后即可继续。'
+          migration
+            ? '检查当前 Windows 用户环境。需要调整的设置，由你确认后应用。'
+            : phase === 'choose'
+              ? '根据已选出口，检查系统环境并选择运行方式。'
+              : '自动检测本机系统是否与当前节点匹配，全部达标后即可继续。'
         }
       >
         <div className={styles.node}>
@@ -190,11 +208,6 @@ export function RuntimePage({
           </span>
         </div>
       </WizardHeader>
-      {error && (
-        <p className={styles.error} role="alert">
-          {error.message}
-        </p>
-      )}
       <div className={styles.columns}>
         <Surface className={styles.panel}>
           <div className={styles.panelTitle}>
@@ -209,6 +222,27 @@ export function RuntimePage({
           </div>
           {report.isFetching && <p role="status">正在读取本机环境…</p>}
           <div>
+            {migrationBrowser && (
+              <CheckRow
+                icon={Monitor}
+                label="专用浏览器"
+                value={migrationBrowser.name}
+                status={
+                  migrationBrowser.pending
+                    ? 'scanning'
+                    : migrationBrowser.installed
+                      ? 'satisfied'
+                      : 'pending'
+                }
+                statusLabel={
+                  migrationBrowser.pending
+                    ? '正在检测'
+                    : migrationBrowser.installed
+                      ? '可用'
+                      : '请安装或重新检测'
+                }
+              />
+            )}
             {data?.checks.map((check) => {
               const Icon = icons[check.id as keyof typeof icons] ?? Info;
               return (
@@ -340,7 +374,9 @@ export function RuntimePage({
                       onClick={() =>
                         setting.id === 'language'
                           ? opening.mutate(setting.id)
-                          : applying.mutate(setting.id)
+                          : migration
+                            ? setSettingConfirmation(setting.id)
+                            : applying.mutate(setting.id)
                       }
                     >
                       <Pencil size={18} />
@@ -359,15 +395,42 @@ export function RuntimePage({
               </div>
               <p className={styles.notice} role="status">
                 <Info size={21} />
-                {message ||
-                  (settingsOpened
-                    ? '语言修改完成后请重新检测。'
-                    : '一键应用所选设置，需要时请求管理员授权，完成后自动复查。DNS 作用于已连接网卡；检测匹配后自动解锁继续。')}
+                {settingsOpened
+                  ? '语言修改完成后请重新检测。'
+                  : migration
+                    ? '设置调整会影响当前 Windows 环境。确认应用后将自动复验。'
+                    : '一键应用所选设置，需要时请求管理员授权，完成后自动复查。DNS 作用于已连接网卡；检测匹配后自动解锁继续。'}
               </p>
             </Surface>
           )}
         </div>
       </div>
+      {settingConfirmation && (
+        <ConfirmDialog
+          title={`确认调整${settings.find((setting) => setting.id === settingConfirmation)?.label ?? '本机设置'}`}
+          confirmLabel="应用并复验"
+          pending={applying.isPending}
+          onCancel={() => setSettingConfirmation(undefined)}
+          onConfirm={() => applying.mutate(settingConfirmation)}
+        >
+          <p>
+            当前值 ·{' '}
+            {data?.checks.find((check) => check.id === settingConfirmation)
+              ?.value ?? '待读取'}
+          </p>
+          <p>
+            {
+              {
+                timezone: `目标值 · ${targetTimezone}。将改变 Windows 显示的本地时间。`,
+                dns: `目标值 · ${dns === 'cloudflare' ? 'Cloudflare · 1.1.1.2 / 1.0.0.2' : 'Quad9 · 9.9.9.9 / 149.112.112.112'}。应用到已连接的网卡。`,
+                ipv6: '目标值 · 关闭可配置网卡的 IPv6。可能需要重启 Windows。',
+                time_sync: '目标值 · 开启 Windows Time 自动同步。',
+                language: '',
+              }[settingConfirmation]
+            }
+          </p>
+        </ConfirmDialog>
+      )}
       <WizardActions>
         <BackButton
           disabled={busy}
@@ -385,7 +448,12 @@ export function RuntimePage({
               ? false
               : report.isError ||
                 !data ||
-                (phase === 'native' && (!data.ready || settingsOpened)))
+                (phase === 'native' &&
+                  (!data.ready ||
+                    settingsOpened ||
+                    (!!migrationBrowser &&
+                      (!migrationBrowser.installed ||
+                        migrationBrowser.pending)))))
           }
           onClick={() => {
             if (phase === 'choose') {

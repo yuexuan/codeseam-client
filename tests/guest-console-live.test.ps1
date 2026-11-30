@@ -2,6 +2,7 @@
 # 不会安装 Windows 或重建虚拟机，也不属于无人值守 CI。
 $ErrorActionPreference = 'Stop'
 $source = Join-Path $PSScriptRoot '../src-tauri/src/platform/windows'
+. (Join-Path $PSScriptRoot 'fixtures/exit-trace-script.ps1')
 $body = [IO.File]::ReadAllText((Join-Path $source 'hyperv/virtual_runtime.ps1')).TrimStart([char]0xfeff)
 $body = $body.Replace('# GUEST_FUNCTIONS', [IO.File]::ReadAllText((Join-Path $source 'hyperv/guest_install.ps1')).TrimStart([char]0xfeff))
 $body = $body.Replace('# GUEST_BROWSER', [IO.File]::ReadAllText((Join-Path $source 'hyperv/guest_browser.ps1')).TrimStart([char]0xfeff))
@@ -10,6 +11,7 @@ $request = @{root=(Join-Path $env:LOCALAPPDATA 'CodeSeam\Virtual'); action='ensu
 $checkpoint = Get-Content -LiteralPath (Join-Path $request.root 'checkpoint.json') -Raw | ConvertFrom-Json
 $request.config.node = $checkpoint.node
 $request.config.timezoneTarget = $checkpoint.timezoneTarget
+$body = Expand-ExitTraceScript $body
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $result = & ([scriptblock]::Create($body)) | ConvertFrom-Json
 if (!$result.ready -or !$result.consoleOpened -or !$result.consoleProcessId) { throw 'Guest/console readiness was not confirmed' }
