@@ -32,6 +32,7 @@ import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { Surface } from '../components/ui/Surface';
 import type { WindowControls } from '../core/platform/window';
 import { NodeEditor } from '../features/nodes/NodeEditor';
+import { ReconfigureDialog } from '../features/runtime/ReconfigureDialog';
 import { RuntimePage } from '../features/runtime/RuntimePage';
 import type { NodesService } from '../services/nodes';
 import {
@@ -54,6 +55,11 @@ import reconfigurationStyles from './RuntimeReconfiguration.module.css';
 
 const steps = ['选择节点', '准备本机', '恢复与验证'];
 
+function migrationActionLabel(task?: RuntimeMigration | null) {
+  if (task?.loginConfirmed) return '确认切换到本机';
+  if (task?.verified) return task.loginOpened ? '确认已登录' : '在本机验证登录';
+  return task?.restored ? '重新验收' : '开始恢复';
+}
 export function NativeRuntimeMigration({
   record: initial,
   nodes,
@@ -156,34 +162,39 @@ export function NativeRuntimeMigration({
       }}
     />
   );
-  const mainAction = task?.loginConfirmed
-    ? '确认切换到本机'
-    : task?.verified
-      ? task.loginOpened
-        ? '确认已登录'
-        : '在本机验证登录'
-      : task?.restored
-        ? '重新验收'
-        : '开始恢复';
+  const mainAction = migrationActionLabel(task);
   const error = action.error ?? commit.error ?? cancel.error;
+
+  if (!task?.sourceStopped)
+    return (
+      <WindowShell
+        window={controls}
+        preview={preview}
+        step={null}
+        footer={null}
+      >
+        <ReconfigureDialog
+          virtual
+          verifiedBackup={!!task}
+          resumeBackup
+          service={environment}
+          onReady={setRecord}
+          onClose={async () => {
+            await cancel.mutateAsync();
+          }}
+        />
+      </WindowShell>
+    );
 
   return (
     <WindowShell
       window={controls}
       preview={preview}
-      step={task ? step : null}
+      step={step}
       steps={steps}
       stepsLabel="运行环境切换步骤"
       footer={
-        !task ? (
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() => action.mutate('backup')}
-          >
-            {action.isPending ? '正在加密备份并校验…' : '备份并校验'}
-          </Button>
-        ) : step === 0 ? (
+        step === 0 ? (
           <Button
             variant="primary"
             disabled={busy || !country || !nodeReady || availability.mismatch}
@@ -220,9 +231,7 @@ export function NativeRuntimeMigration({
         <span>
           切换运行环境 · 虚拟机 → 本机
           <small>
-            {task
-              ? '加密备份已校验，应用启动已暂停。确认切换前保留原虚拟机与正式基线。'
-              : '先备份并校验虚拟机中的受管应用数据。'}
+            备份已校验，来源虚拟机已关机。最终确认后，本机配置才会生效。
           </small>
         </span>
         <Button disabled={busy} onClick={() => setCancelOpen(true)}>
@@ -234,12 +243,7 @@ export function NativeRuntimeMigration({
           {error.message}
         </p>
       )}
-      {!task ? (
-        <WizardHeader
-          title="备份虚拟机数据"
-          description="备份校验通过后，进入三步切换向导。"
-        />
-      ) : step === 0 ? (
+      {step === 0 ? (
         <section className={styles.nodeStep}>
           <WizardHeader
             title="选择节点"
@@ -261,7 +265,9 @@ export function NativeRuntimeMigration({
           service={runtime}
           initialMode="native"
           migration
+          migrationNodeId={task.nodeId}
           migrationBrowser={{
+            error: requirements.error?.message,
             name: task.browser === 'edge' ? 'Microsoft Edge' : 'Google Chrome',
             installed:
               requirements.data?.installed === true && !requirements.isError,
@@ -286,7 +292,7 @@ export function NativeRuntimeMigration({
       {cancelOpen && (
         <ConfirmDialog
           title="取消运行环境切换？"
-          description="取消后回到虚拟机。加密备份和已经准备的本机专用 Profile 会保留。"
+          description="取消后将重新启动原虚拟机。加密备份和已经准备的本机专用 Profile 会保留。"
           cancelLabel="继续切换"
           confirmLabel="确认取消切换"
           pending={cancel.isPending}
@@ -357,6 +363,7 @@ function Recovery({
     {
       icon: SlidersHorizontal,
       label: 'CodeSeam',
+      restoredLabel: '偏好沿用',
       detail: '用户偏好与出口节点绑定',
     },
   ];
@@ -414,29 +421,27 @@ function Recovery({
             <ArchiveRestore />
             {restored ? '备份恢复结果' : '待恢复内容'}
           </PanelTitle>
-          {items.map(({ icon, label, detail, count }, index) => (
-            <CheckRow
-              key={label}
-              icon={icon}
-              label={label}
-              value={detail}
-              descriptionBelow
-              status={
-                count === 0 ? 'optional' : restored ? 'satisfied' : 'unknown'
-              }
-              statusLabel={
-                count === 0
-                  ? '备份中无此项'
-                  : !restored
-                    ? '待恢复'
-                    : index === 0
-                      ? '已恢复'
-                      : index === 3
-                        ? '偏好沿用'
-                        : '已恢复'
-              }
-            />
-          ))}
+          {items.map(
+            ({ icon, label, detail, count, restoredLabel = '已恢复' }) => (
+              <CheckRow
+                key={label}
+                icon={icon}
+                label={label}
+                value={detail}
+                descriptionBelow
+                status={
+                  count === 0 ? 'optional' : restored ? 'satisfied' : 'unknown'
+                }
+                statusLabel={
+                  count === 0
+                    ? '备份中无此项'
+                    : restored
+                      ? restoredLabel
+                      : '待恢复'
+                }
+              />
+            ),
+          )}
         </Surface>
         <Surface className={styles.panel}>
           <header className={styles.panelHeader}>

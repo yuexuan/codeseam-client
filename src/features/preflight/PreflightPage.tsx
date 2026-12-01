@@ -62,6 +62,17 @@ const icons: Record<string, LucideIcon> = {
   proxy: Layers,
   hyperv: Cpu,
 };
+const titles = {
+  scanning: '正在检查运行环境',
+  error: '本次检查未完成',
+  completed: '基础检查已完成',
+  idle: '准备检查运行环境',
+};
+function preflightPhase(scanning: boolean, error: string, hasReport: boolean) {
+  if (scanning) return 'scanning';
+  if (error) return 'error';
+  return hasReport ? 'completed' : 'idle';
+}
 export function PreflightPage({
   report,
   scanning,
@@ -73,6 +84,7 @@ export function PreflightPage({
   error: string;
   onRefresh: () => void;
 }) {
+  const phase = preflightPhase(scanning, error, !!report);
   const summary = report ? summarize(report) : null;
   return (
     <>
@@ -90,24 +102,8 @@ export function PreflightPage({
         </Button>
       </WizardHeader>
       <DetectionSummary
-        state={
-          scanning
-            ? 'scanning'
-            : error
-              ? 'error'
-              : report
-                ? 'completed'
-                : 'idle'
-        }
-        title={
-          scanning
-            ? '正在检查运行环境'
-            : error
-              ? '本次检查未完成'
-              : report
-                ? '基础检查已完成'
-                : '准备检查运行环境'
-        }
+        state={phase}
+        title={titles[phase]}
         description={
           error ||
           (scanning

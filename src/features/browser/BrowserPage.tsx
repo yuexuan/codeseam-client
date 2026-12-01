@@ -211,6 +211,18 @@ export function BrowserPage({
       ],
     ],
   ] as const;
+  function taskView(done: boolean, index: number) {
+    if (done) return { status: 'satisfied', statusLabel: '完成' } as const;
+    if (busy && index === 0)
+      return {
+        status: 'scanning',
+        statusLabel: virtualRuntime ? '启动 / 检测中' : '检测中',
+      } as const;
+    return {
+      status: 'pending',
+      statusLabel: index >= 6 ? '待验证' : '待完成',
+    } as const;
+  }
   return (
     <div className={styles.page}>
       <WizardHeader
@@ -236,24 +248,7 @@ export function BrowserPage({
                 icon={Icon}
                 label={label}
                 value={value}
-                status={
-                  done
-                    ? 'satisfied'
-                    : busy && index === 0
-                      ? 'scanning'
-                      : 'pending'
-                }
-                statusLabel={
-                  done
-                    ? '完成'
-                    : busy && index === 0
-                      ? virtualRuntime
-                        ? '启动 / 检测中'
-                        : '检测中'
-                      : index >= 6
-                        ? '待验证'
-                        : '待完成'
-                }
+                {...taskView(done, index)}
               />
             ))}
           </div>

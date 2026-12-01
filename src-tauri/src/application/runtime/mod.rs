@@ -82,6 +82,8 @@ fn revision(node: &NodeSummary, checks: &[Check]) -> Result<String, String> {
         node,
         checks
             .iter()
+            // 本机代理概况供诊断使用；沿用现有基线，以实际出口和 DNS 判定就绪。
+            .filter(|c| c.id != "host_proxy")
             .map(|c| (&c.id, &c.value, &c.status, c.blocking))
             .collect::<Vec<_>>(),
     ))
@@ -101,7 +103,8 @@ pub fn read() -> Result<RuntimeReport, String> {
             group: crate::domain::Group::Network,
             label: "网络出口".into(),
             value: format!(
-                "{} · {}",
+                "{}{} · {}",
+                if exit_result.is_err() { "节点预期：" } else { "" },
                 node.exit_ip.as_deref().unwrap_or("未知"),
                 node.region.as_deref().unwrap_or("未知地区")
             ),
@@ -189,6 +192,11 @@ pub fn apply_setting(
     if report.revision != expected {
         return Err("系统设置或出口已变化，请重新检测后再应用".into());
     }
+    if matches!(setting, RuntimeSetting::Dns | RuntimeSetting::Ipv6)
+        && report.checks.iter().any(|c| c.id == "host_proxy" && c.status == crate::domain::Status::Pending)
+    {
+        return Err("当前路由经过 VPN/TUN，请先暂停隧道后重新检测，再调整网卡设置".into());
+    }
     let action = match setting {
         RuntimeSetting::Timezone => {
             if target.as_ref() != report.target_timezone.as_ref() || target.is_none() {
@@ -250,7 +258,7 @@ mod tests {
         let _lock = crate::infrastructure::TEST_HOME_LOCK.lock().unwrap();
         assert!(std::env::var_os("CODESEAM_TEST_DATA_DIR").is_none());
         let report = read().expect("installed runtime detection failed");
-        assert_eq!(report.checks.len(), 8);
+        assert_eq!(report.checks.iter().filter(|c| c.id == "host_proxy").count(), 1);
         for id in REQUIRED {
             assert_eq!(report.checks.iter().filter(|c| c.id == *id).count(), 1);
         }
@@ -280,7 +288,7 @@ mod tests {
             vault::save("proxy-nodes-v1.dpapi", &serde_json::to_vec(&store).unwrap()).unwrap();
             let report = read().unwrap();
             assert!(!report.confirmed);
-            assert_eq!(report.checks.len(), 8);
+            assert_eq!(report.checks.iter().filter(|c| c.id == "host_proxy").count(), 1);
             assert!(!report.ready);
             assert!(confirm("outdated".into()).is_err());
             assert!(confirm(report.revision.clone()).is_err());

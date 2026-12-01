@@ -2,13 +2,13 @@ use super::{hyperv, powershell};
 use serde_json::{json, Value};
 use std::{path::Path, time::Duration};
 
-pub(crate) fn backup(profile: &Value, folder: &Path) -> Result<Value, String> {
+pub(crate) fn backup(profile: &Value, folder: &Path) -> Result<(), String> {
     hyperv::run(
         "migration_backup",
         json!({ "profile": profile, "backup": folder }),
         None,
     )?;
-    run("verify", folder, None)
+    Ok(())
 }
 
 pub(crate) fn run(action: &str, folder: &Path, candidate: Option<&Path>) -> Result<Value, String> {

@@ -65,6 +65,19 @@ export function ClaudePage({
   const busy = operation.isPending;
   const scanning = report.isFetching;
   const data = report.data;
+  function operationStatus() {
+    if (busy)
+      return operation.variables === 'restore'
+        ? '正在恢复原配置并复验，请稍候…'
+        : '正在备份、校验、清理并复验，请稍候…';
+    if (scanning) return '正在扫描…';
+    return operation.isSuccess ? '复验完成' : '扫描完成，可选择清理或直接跳过';
+  }
+  function continueLabel() {
+    if (scanning) return '正在扫描，请稍候';
+    if (busy) return '处理中，请稍候';
+    return data?.items.length ? '跳过并下一步' : '下一步';
+  }
   useEffect(() => {
     data?.warnings?.forEach(toast.info);
   }, [data?.warnings, report.dataUpdatedAt]);
@@ -207,15 +220,7 @@ export function ClaudePage({
               ))}
             </dl>
             <p className={styles.progress} role="status">
-              {busy
-                ? operation.variables === 'restore'
-                  ? '正在恢复原配置并复验，请稍候…'
-                  : '正在备份、校验、清理并复验，请稍候…'
-                : scanning
-                  ? '正在扫描…'
-                  : operation.isSuccess
-                    ? '复验完成'
-                    : '扫描完成，可选择清理或直接跳过'}
+              {operationStatus()}
             </p>
             <ol className={styles.stages} aria-label="清理流程">
               {['扫描', '备份', '校验', '清理', '复验'].map((label, index) => {
@@ -258,13 +263,7 @@ export function ClaudePage({
             disabled={busy || scanning || !data || report.isError}
             onClick={onContinue}
           >
-            {scanning
-              ? '正在扫描，请稍候'
-              : busy
-                ? '处理中，请稍候'
-                : data?.items.length
-                  ? '跳过并下一步'
-                  : '下一步'}
+            {continueLabel()}
             <ArrowRight size={23} />
           </Button>
         </div>

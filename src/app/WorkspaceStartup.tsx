@@ -1,3 +1,4 @@
+import { stepProgress } from '../components/business/stepProgress';
 import { toast } from '../components/ui/toast';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -18,6 +19,12 @@ import { startWorkspace, type StartupStage } from '../services/runtime/startup';
 import type { WorkbenchRecord, WorkbenchService } from '../services/workbench';
 import styles from './WorkspaceStartup.module.css';
 
+const progressViews = {
+  completed: { Icon: CircleCheck, label: '已完成', style: styles.success },
+  waiting: { Icon: Circle, label: '等待中', style: styles.wait },
+  failed: { Icon: TriangleAlert, label: '失败', style: styles.warning },
+  running: { Icon: LoaderCircle, label: '进行中', style: styles.spinner },
+};
 export function WorkspaceStartup({
   record,
   environment,
@@ -137,37 +144,15 @@ export function WorkspaceStartup({
           <ol className={styles.steps} aria-label="启动进度" aria-live="polite">
             {steps.map((step, index) => {
               const isCurrent = index === active;
-              const Icon =
-                index < active
-                  ? CircleCheck
-                  : !isCurrent
-                    ? Circle
-                    : failed
-                      ? TriangleAlert
-                      : LoaderCircle;
-              const status =
-                index < active
-                  ? '已完成'
-                  : !isCurrent
-                    ? '等待中'
-                    : failed
-                      ? '失败'
-                      : '进行中';
+              const { Icon, label, style } =
+                progressViews[stepProgress(index, active, failed)];
               return (
                 <li key={step.id} aria-current={isCurrent ? 'step' : undefined}>
                   <Icon
                     size={23}
-                    aria-label={status}
+                    aria-label={label}
                     role="img"
-                    className={
-                      index < active
-                        ? styles.success
-                        : !isCurrent
-                          ? styles.wait
-                          : failed
-                            ? styles.warning
-                            : styles.spinner
-                    }
+                    className={style}
                   />
                   <div>
                     <strong>{step.title}</strong>

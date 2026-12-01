@@ -69,6 +69,7 @@ export interface WorkbenchRecord {
   } | null;
 }
 export interface RuntimeMigration {
+  sourceStopped?: boolean;
   id: string;
   browser: string;
   counts: { browser: number; code: number; desktop: number };

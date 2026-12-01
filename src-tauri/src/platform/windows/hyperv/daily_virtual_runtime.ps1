@@ -1,6 +1,10 @@
 $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
 if (!$request.config.profile.runtimeId -or $record.vmId -ne $request.config.profile.runtimeId) { throw '当前虚拟机与正式 Runtime 不一致，已停止操作' }
 $vm = Get-VM -Id ([guid]$record.vmId) -ErrorAction Stop
+if ($request.action -eq 'power_state') {
+    @{state=[string]$vm.State} | ConvertTo-Json -Compress
+    return
+}
 if ($request.action -eq 'repair_node') {
     # NODE_REPAIR
     return
@@ -43,22 +47,24 @@ if ($request.action -eq 'start') {
         throw ('虚拟机已请求启动，但 120 秒内未就绪：' + $lastError + '。请打开虚拟机窗口检查后重试。')
     } finally { if ($session) { Remove-PSSession $session } }
 }
-if ($request.action -eq 'exit_apps') {
+function Get-GuestAppExitResult($vm, $credentialPath, $exitScript) {
     if ($vm.State -eq 'Paused') {
         Resume-VM -VM $vm -ErrorAction Stop | Out-Null
-        $vm=Get-VM -Id ([guid]$record.vmId) -ErrorAction Stop
+        $vm = Get-VM -Id $vm.Id -ErrorAction Stop
     }
-    if ($vm.State -eq 'Running') {
-        $credential=Import-Clixml -LiteralPath (Join-Path $root 'guest-credential.xml')
-        $apps=Invoke-Command -VMId $vm.Id -Credential $credential -ErrorAction Stop -ScriptBlock ([ScriptBlock]::Create($request.config.script))
-        if ($apps.stopped -ne $true) {
-            if (!$apps.remaining) { throw '无法确认受管应用已退出，请重试' }
-            @{stopped=$false;remaining=@($apps.remaining)} | ConvertTo-Json -Depth 5 -Compress
-            return
-        }
-    }
-    elseif ($vm.State -notin @('Off','Saved')) { throw ('虚拟机当前无法关闭应用：' + $vm.State) }
-    @{stopped=$true;remaining=@();state=[string]$vm.State} | ConvertTo-Json -Compress
+    $success = @{stopped=$true; remaining=@(); state=[string]$vm.State}
+    if ($vm.State -in @('Off','Saved')) { return $success }
+    if ($vm.State -ne 'Running') { throw ('虚拟机当前无法关闭应用：' + $vm.State) }
+
+    $credential = Import-Clixml -LiteralPath $credentialPath
+    $apps = Invoke-Command -VMId $vm.Id -Credential $credential -ErrorAction Stop -ScriptBlock ([ScriptBlock]::Create($exitScript))
+    if ($apps.stopped -eq $true) { return $success }
+    if (!$apps.remaining) { throw '无法确认受管应用已退出，请重试' }
+    return @{stopped=$false; remaining=@($apps.remaining)}
+}
+
+if ($request.action -eq 'exit_apps') {
+    Get-GuestAppExitResult $vm (Join-Path $root 'guest-credential.xml') $request.config.script | ConvertTo-Json -Depth 5 -Compress
     return
 }
 if ($request.action -eq 'exit_runtime') {

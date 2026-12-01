@@ -135,6 +135,11 @@
 .panel .notice > svg {
   flex-shrink: 0;
 }
+.checkDetail {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--muted);
+}
 .error {
   color: var(--danger);
 }

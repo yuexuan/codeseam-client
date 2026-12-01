@@ -124,3 +124,31 @@ final result: passed
 | 运行环境重配 | WindowShell、RuntimePage、BrowserPage、CompletionPage、DetailDialog | 候选环境、取消切换与正式基线交接 |
 
 逐页组件归属按源代码核对。开发预览的对照截图位于 `docs/tasks/evidence/2026-11-24-component-audit/`。其中 08–10 记录节点编辑、键盘切换到代理表单和确认弹窗，11 记录最小窗口下的预检，12–13 记录从浏览器准备进入最终确认。系统检测、真实窗口控制和虚拟机操作需在桌面环境另行验证。
+
+
+## 2026-12-01 运行环境顶部状态卡
+
+source visual truth path 为 `C:/Users/Administrator/.codex/generated_images/01a231cd-d575-7151-b3e8-acf8c0ee6651/exec-09a8c270-56bc-4c03-a51f-8d9f0e834191.png`。
+implementation screenshot path 为 `.local/runtime-summary-qa/running.jpg`，窄窗口证据为 `.local/runtime-summary-qa/narrow.jpg`，同一输入中的局部对照为 `.local/runtime-summary-qa/comparison.png`。
+
+参考图为 1536 × 1024 的组件状态展示板。完整页面截图为 1073 × 847，浏览器报告 CSS viewport 1073 × 847、devicePixelRatio 2，截图接口已输出 CSS 大小。窄窗口设置 760 × 900，接口返回 507 × 600 的缩放截图，只据此检查换行与可见性，不进行像素尺寸判定。运行中卡片 DOM 尺寸为 955.88 × 86.5 CSS px。局部对照裁取参考图首张运行中卡片与实际页面卡片，按相同宽度等比缩放，未拉伸。
+
+### 对照结果
+
+- 字体与层级使用现有 Segoe UI / Microsoft YaHei UI 字体栈。运行状态为粗体，Guest 状态就近显示，机器名与 Hyper-V 为灰色副行。沿用项目字号，实际密度更紧凑。
+- 布局保留图标、状态与连接信息、单一主操作和更多入口。窄窗口操作组移到标题下并左对齐。使用实际机器名，因此示例名称与设计图不同。
+- 色彩沿用项目主题 token。主按钮使用 brand-strong 确保白字可读，成功和未连接分别使用 success 与 warning。实际暖粉背景来自现有产品主题。
+- 图标使用项目已有 Lucide，运行图标不再叠加重复的在线勾。无需新增位图资产。
+- 主操作文案随 Running、Off、Paused、Saved、过渡状态及检测失败变化。完整 Windows 版本继续由系统信息区域承载。
+
+### 验证记录
+
+正常页面验证了停止确认、正在停止、已关闭、启动和运行中之间的转换，查看桌面反馈，重新配置弹窗及取消。菜单方向键切换项目，Esc 关闭并恢复触发器焦点，菜单可覆盖下方信息区域。
+
+通过本地临时组件检查页验证了 Paused → 继续运行、Saved → 恢复会话，以及 Running + Guest 未连接、Native、Unknown、Starting、首次检测和检测失败。桌面调用失败可在卡内显示原因并重新操作。上述检查使用模拟服务。真实 Hyper-V 调用未进行实机验证。
+
+早期热更新中出现过新增回调尚未传入的错误，父组件已接入 onBusyChange，后续新加载页面渲染及交互通过。本地组件检查页曾有依赖导入错误，改用 Vite 标准包导入后通过。没有遗留 P0/P1/P2 视觉问题。首次视觉对照后无需修改布局。
+
+`npm run check` 通过 ESLint、Stylelint、层级边界、TypeScript 和生产构建。`npm test` 18 项通过。
+
+final result: passed

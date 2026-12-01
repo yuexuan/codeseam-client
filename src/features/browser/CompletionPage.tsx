@@ -1,3 +1,4 @@
+import type { CleanupReport } from '../../bindings/commands';
 import { toast } from '../../components/ui/toast';
 import { Select } from '../../components/ui/Select';
 import { TextInput } from '../../components/ui/TextInput';
@@ -33,6 +34,13 @@ import type {
 import type { ClaudeService } from '../../services/claude';
 import styles from './CompletionPage.module.css';
 
+function cleanupSummary(data: CleanupReport | undefined, failed: boolean) {
+  if (!data) return failed ? '无法读取清理结果，请重试' : '正在读取清理结果';
+  if (data.warnings.length) return '部分配置无法读取，原状保留';
+  return data.items.length
+    ? `仍有 ${data.items.length} 项旧配置，已保留`
+    : '清理结果已记录（含无需清理）';
+}
 export function CompletionPage({
   result,
   service,
@@ -106,15 +114,7 @@ export function CompletionPage({
     {
       icon: SlidersHorizontal,
       title: 'Claude 配置',
-      value: cleanup.data
-        ? cleanup.data.warnings.length
-          ? '部分配置无法读取，原状保留'
-          : cleanup.data.items.length
-            ? `仍有 ${cleanup.data.items.length} 项旧配置，已保留`
-            : '清理结果已记录（含无需清理）'
-        : cleanup.isError
-          ? '无法读取清理结果，请重试'
-          : '正在读取清理结果',
+      value: cleanupSummary(cleanup.data, cleanup.isError),
       status: 'unknown' as const,
       label: cleanup.data ? '已记录' : '待读取',
     },

@@ -116,6 +116,10 @@ export function createDailyBrowserPreview(
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/148.0.0.0 Safari/537.36',
         });
       }
+      let checkMessage: string | undefined;
+      if (empty) checkMessage = 'Profile 未创建，待验证';
+      else if (offline) checkMessage = 'Runtime 未连接，待验证';
+      else if (failed) checkMessage = '检测未通过，请重新验证';
       const values = [
         'SG-01 · 新加坡',
         '实际路径已验证',
@@ -136,13 +140,7 @@ export function createDailyBrowserPreview(
         baselineMatches: !failed && !offline && !empty,
         checks: networkChecks(p, false).map((item, i) => ({
           ...item,
-          value: empty
-            ? 'Profile 未创建，待验证'
-            : offline
-              ? 'Runtime 未连接，待验证'
-              : failed
-                ? '检测未通过，请重新验证'
-                : values[i],
+          value: checkMessage ?? values[i],
           status:
             offline || empty ? 'unknown' : failed ? 'pending' : 'satisfied',
         })),

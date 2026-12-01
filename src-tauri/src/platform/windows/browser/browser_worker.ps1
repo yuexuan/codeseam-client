@@ -164,6 +164,8 @@ try {
             if ($proxyProcess.HasExited) { throw '专用浏览器代理启动失败' }
         } while ([DateTime]::UtcNow -lt $deadline)
         if ([DateTime]::UtcNow -ge $deadline) { throw '专用浏览器代理启动超时' }
+        $owned = @(Get-NetTCPConnection -LocalAddress '127.0.0.1' -LocalPort $port -State Listen -ErrorAction Stop | Where-Object OwningProcess -eq $proxyProcess.Id)
+        if ($proxyProcess.HasExited -or !$owned.Count) { throw '本地监听端口未由本次内置代理占用。请重试以分配新端口。' }
         $arguments += @(('--proxy-server=http://127.0.0.1:' + $port), '--proxy-bypass-list=<-loopback>', '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE 127.0.0.1, EXCLUDE localhost"')
     } else {
         # Guest 全部流量已由受管 TUN 承载；此处复检服务后才允许启动。

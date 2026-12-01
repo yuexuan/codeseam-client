@@ -31,6 +31,14 @@ fn event(record: &mut Value, message: &str, level: &str) {
     }
 }
 pub fn execute(action: String, payload: String) -> Result<String, String> {
+    execute_with_progress(action, payload, &|_| {})
+}
+
+pub(crate) fn execute_with_progress(
+    action: String,
+    payload: String,
+    progress: &dyn Fn(&str),
+) -> Result<String, String> {
     let input: Value = serde_json::from_str(&payload).map_err(|_| "工作台请求无效")?;
     if action == "preferences" {
         return Ok(preferences::read()?.to_string());
@@ -203,7 +211,7 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
         "runtime_details" => return Ok(read_environment(&record, "read")?.to_string()),
         "runtime_console" => return Ok(management::observe(&record, "open_console")?.to_string()),
         "reconfigure_begin" => {
-            management::begin(&mut record, &input)?;
+            management::begin(&mut record, &input, progress)?;
             event(
                 &mut record,
                 "已备份当前正式基线并暂停受管应用，开始准备候选运行环境",
@@ -237,17 +245,21 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
             }
             return Ok(migration::detect_browser(&record)?.to_string());
         }
-        "migration_backup" | "migration_node" | "migration_restore" | "migration_verify" | "migration_login" | "migration_login_confirm" => {
+        "migration_backup" | "migration_shutdown" | "migration_node" | "migration_restore" | "migration_verify" | "migration_login" | "migration_login_confirm" => {
             if !migration::is_to_native(&record) {
                 return Err("没有虚拟机切换到本机的任务".into());
             }
+            if !matches!(action.as_str(), "migration_backup" | "migration_shutdown")
+                && record["reconfiguration"]["migration"]["sourceStopped"] != true {
+                return Err("请先完成备份并关闭来源虚拟机".into());
+            }
             match action.as_str() {
+                "migration_shutdown" => migration::shutdown_source(&mut record)?,
                 "migration_backup" => {
                     if !record["reconfiguration"]["migration"].is_null() {
                         return Ok(record.to_string());
                     }
-                    management::observe(&record, "pause_apps")?;
-                    let evidence = migration::create_backup(&record)?;
+                    let evidence = migration::prepare_backup(&record, progress)?;
                     record["reconfiguration"]["migration"] = evidence;
                 }
                 "migration_node" => migration::select(

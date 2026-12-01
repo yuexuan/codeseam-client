@@ -30,6 +30,18 @@ try {
     $script:state = 'Running'
     $running = & ([scriptblock]::Create($scriptBody)) | ConvertFrom-Json
     if (!$running.online -or $running.checks[0].status -ne 'pending' -or $script:closed -ne 1) { throw 'Live observation must preserve drift and close its session' }
+    function Stop-VM { param($VM,$Confirm,$ErrorAction) if($script:allowStop){$script:state='Off'} }
+    function Find-GuestConsole { return $null }
+    $request.action = 'exit_runtime'
+    $script:allowStop=$false
+    try { $null = & ([scriptblock]::Create($scriptBody)); throw 'Accepted running VM' } catch { if ($_.Exception.Message -notlike '*虚拟机尚未停止*'){throw} }
+    $script:allowStop=$true
+    $shutdown = & ([scriptblock]::Create($scriptBody)) | ConvertFrom-Json
+    if (!$shutdown.stopped -or $shutdown.state -ne 'Off') { throw 'Missing confirmed shutdown' }
+    $request.action='power_state'
+    $power = & ([scriptblock]::Create($scriptBody)) | ConvertFrom-Json
+    if ($power.state -ne 'Off') { throw 'Commit must see the actual VM power state' }
+    $script:state='Running'
     $request.action = 'open_console'
     $console = & ([scriptblock]::Create($scriptBody)) | ConvertFrom-Json
     if (!$console.opened -or $console.processId -ne 123 -or $script:connected -ne 1) { throw 'Open console must use only the formal VM without reconfiguring Guest networking' }

@@ -11,6 +11,7 @@ export function createRuntimePreview(
 ): RuntimeService {
   const checks: Check[] = [
     ['exit', '代理出口', 'SG-01 · 103.163.220.47'],
+    ['host_proxy', '本机代理', 'Windows 手动代理'],
     ['timezone', '系统时区', 'Singapore Standard Time'],
     ['language', '系统语言', 'English (United States)'],
     ['culture', '区域格式', 'English (United States)'],
@@ -22,8 +23,11 @@ export function createRuntimePreview(
     label,
     value,
     group: 'runtime',
-    status: 'satisfied',
-    detail: '开发预览',
+    status: id === 'host_proxy' ? 'optional' : 'satisfied',
+    detail:
+      id === 'host_proxy'
+        ? '演示：专用浏览器使用独立的本地代理端口，出口已匹配。'
+        : '开发预览',
     source: '开发演示',
     blocking: false,
   }));

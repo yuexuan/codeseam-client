@@ -239,60 +239,63 @@ pub(super) fn native_config(item: &Record) -> serde_json::Value {
         item.config.clone()
     }
 }
+fn shadowsocks_identity(uri: &str) -> Option<String> {
+    let body = uri.strip_prefix("ss://")?;
+    let body = body.split('#').next().unwrap_or(body);
+    let (address, query) = body.split_once('?').unwrap_or((body, ""));
+    let decoded = if address.contains('@') {
+        address.to_owned()
+    } else {
+        decode(address).unwrap_or_else(|_| address.to_owned())
+    };
+    let (auth, host) = decoded.rsplit_once('@')?;
+    let auth = decode(auth).unwrap_or_else(|_| auth.to_owned());
+    let auth: String =
+        url::form_urlencoded::parse(format!("a={}", auth.replace('+', "%2B")).as_bytes())
+            .next()
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or(auth);
+    let (cipher, password) = auth.split_once(':')?;
+    let endpoint = url::Url::parse(&format!("http://{}", host.trim_end_matches('/'))).ok()?;
+    let mut config = serde_json::json!({"type":"ss","cipher":cipher,"password":password,"server":endpoint.host_str().unwrap_or_default().to_lowercase(),"port":endpoint.port()});
+    for (key, val) in url::form_urlencoded::parse(query.as_bytes()) {
+        config[key.as_ref()] = val.into_owned().into();
+    }
+    Some(config.to_string())
+}
+
+fn vmess_identity(uri: &str) -> Option<String> {
+    let body = decode(uri.strip_prefix("vmess://")?).ok()?;
+    let mut value: serde_json::Value = serde_json::from_str(&body).ok()?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove("ps");
+    }
+    Some(format!("vmess:{value}"))
+}
+
+fn url_identity(uri: &str) -> Option<String> {
+    let mut url = url::Url::parse(uri).ok()?;
+    url.set_fragment(None);
+    let mut query = url
+        .query_pairs()
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect::<Vec<_>>();
+    query.sort();
+    url.set_query(None);
+    if !query.is_empty() {
+        url.query_pairs_mut().extend_pairs(query);
+    }
+    Some(url.to_string())
+}
+
 pub(super) fn identity(item: &Record) -> String {
     let mut value = native_config(item);
-    if let Some(uri) = value["uri"].as_str() {
-        if let Some(body) = uri.strip_prefix("ss://") {
-            let body = body.split('#').next().unwrap_or(body);
-            let (address, query) = body.split_once('?').unwrap_or((body, ""));
-            let decoded = if address.contains('@') {
-                address.to_owned()
-            } else {
-                decode(address).unwrap_or_else(|_| address.to_owned())
-            };
-            if let Some((auth, host)) = decoded.rsplit_once('@') {
-                let auth = decode(auth).unwrap_or_else(|_| auth.to_owned());
-                let auth: String = url::form_urlencoded::parse(
-                    format!("a={}", auth.replace('+', "%2B")).as_bytes(),
-                )
-                .next()
-                .map(|(_, v)| v.into_owned())
-                .unwrap_or(auth);
-                if let (Some((cipher, password)), Ok(endpoint)) = (
-                    auth.split_once(':'),
-                    url::Url::parse(&format!("http://{}", host.trim_end_matches('/'))),
-                ) {
-                    let mut config = serde_json::json!({"type":"ss","cipher":cipher,"password":password,"server":endpoint.host_str().unwrap_or_default().to_lowercase(),"port":endpoint.port()});
-                    for (key, val) in url::form_urlencoded::parse(query.as_bytes()) {
-                        config[key.as_ref()] = val.into_owned().into();
-                    }
-                    return config.to_string();
-                }
-            }
-        }
-        if let Some(body) = uri.strip_prefix("vmess://") {
-            if let Ok(body) = decode(body) {
-                if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&body) {
-                    if let Some(o) = v.as_object_mut() {
-                        o.remove("ps");
-                    }
-                    return format!("vmess:{v}");
-                }
-            }
-        }
-        if let Ok(mut url) = url::Url::parse(uri) {
-            url.set_fragment(None);
-            let mut query = url
-                .query_pairs()
-                .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                .collect::<Vec<_>>();
-            query.sort();
-            url.set_query(None);
-            if !query.is_empty() {
-                url.query_pairs_mut().extend_pairs(query);
-            }
-            return url.to_string();
-        }
+    if let Some(key) = value["uri"].as_str().and_then(|uri| {
+        shadowsocks_identity(uri)
+            .or_else(|| vmess_identity(uri))
+            .or_else(|| url_identity(uri))
+    }) {
+        return key;
     }
     if let Some(object) = value.as_object_mut() {
         object.remove("name");

@@ -7,6 +7,7 @@ import {
 } from '../components/layout/WorkspaceShell';
 import { WorkspaceStatusBar } from '../components/layout/WorkspaceStatusBar';
 import type { WindowControls } from '../core/platform/window';
+import type { WorkbenchDetail } from '../features/workbench/WorkbenchDetail';
 import { WorkbenchPage } from '../features/workbench/WorkbenchPage';
 import { useWorkbench } from '../features/workbench/useWorkbench';
 import { SettingsPage } from '../features/settings/SettingsPage';
@@ -25,9 +26,17 @@ import {
   type WorkbenchService,
 } from '../services/workbench';
 
+const previewPages = new Map<string, WorkspaceDestination>([
+  ['settings', '设置'],
+  ['runtime', '运行环境'],
+  ['browser', '专用浏览器'],
+  ['nodes', '节点与代理'],
+]);
+
 export function DailyWorkspace({
   onReset,
   initial,
+  returnToRuntime,
   service,
   window,
   preview,
@@ -39,6 +48,7 @@ export function DailyWorkspace({
 }: {
   onReset: () => void;
   initial: WorkbenchRecord;
+  returnToRuntime: boolean;
   service: WorkbenchService;
   window: WindowControls;
   preview: boolean;
@@ -56,43 +66,98 @@ export function DailyWorkspace({
     if (browserSnapshot?.notice) toast.info(browserSnapshot.notice);
   }, [browserSnapshot?.notice]);
   const [nodesBusy, setNodesBusy] = useState(false);
-  const [page, setPage] = useState<WorkspaceDestination>(
-    preview && new URLSearchParams(location.search).get('page') === 'settings'
-      ? '设置'
-      : preview && new URLSearchParams(location.search).get('page') === 'nodes'
-        ? '节点与代理'
-        : preview &&
-            new URLSearchParams(location.search).get('page') === 'runtime'
-          ? '运行环境'
-          : preview &&
-              new URLSearchParams(location.search).get('page') === 'browser'
-            ? '专用浏览器'
-            : '工作台',
-  );
-  const [detail, setDetail] = useState('');
-  const navigate = (destination: WorkspaceDestination) => {
+  const [page, setPage] = useState<WorkspaceDestination>(() => {
+    if (returnToRuntime) return '运行环境';
+    if (!preview) return '工作台';
+    return (
+      previewPages.get(
+        new URLSearchParams(location.search).get('page') ?? '',
+      ) ?? '工作台'
+    );
+  });
+  const [detail, setDetail] = useState<WorkbenchDetail | null>(null);
+  function navigate(destination: WorkspaceDestination) {
     if (nodesBusy) return;
-    setPage(
-      destination === '设置'
-        ? '设置'
-        : destination === '运行环境'
-          ? '运行环境'
-          : destination === '专用浏览器'
-            ? '专用浏览器'
-            : destination === '节点与代理'
-              ? '节点与代理'
-              : '工作台',
-    );
-    setDetail(
-      destination === '工作台' ||
-        destination === '设置' ||
-        destination === '专用浏览器' ||
-        destination === '运行环境' ||
-        destination === '节点与代理'
-        ? ''
-        : destination,
-    );
-  };
+    setPage(destination);
+    setDetail(null);
+  }
+
+  function renderPage() {
+    switch (page) {
+      case '设置':
+        return (
+          <SettingsPage
+            service={service}
+            virtualRuntime={initial.virtualRuntime}
+            preview={preview}
+            onReset={onReset}
+            onBack={() => navigate('工作台')}
+            lastChecked={formatTime(model.lastAt)}
+            onExit={showExit}
+            guardianTitle={model.guardianTitle}
+            onCheck={() => {
+              model.refresh.mutate();
+              navigate('工作台');
+            }}
+          />
+        );
+      case '运行环境':
+        return (
+          <EnvironmentPage
+            record={model.record}
+            service={environment}
+            onReconfigure={onReconfigure}
+            data={runtimeData}
+            checking={model.refresh.isPending}
+            error={model.observation?.error}
+            refresh={(includeBrowser) =>
+              model.refresh.mutate(includeBrowser ? 'all' : 'runtime')
+            }
+          />
+        );
+      case '专用浏览器':
+        return (
+          <DailyBrowserPage
+            record={model.record}
+            service={browser}
+            data={browserSnapshot ? browserDetails(browserSnapshot) : undefined}
+            checking={model.refresh.isPending}
+            checkError={model.observation?.error ?? undefined}
+            refresh={() => model.refresh.mutateAsync('browser')}
+          />
+        );
+      case '节点与代理':
+        return (
+          <DailyNodesPage
+            record={model.record}
+            service={nodes}
+            environment={environment}
+            onBusyChange={setNodesBusy}
+            onApplied={(updated) => {
+              model.setRecord(updated);
+              onRepaired(updated);
+            }}
+          />
+        );
+      case '工作台':
+        return (
+          <WorkbenchPage
+            model={model}
+            detail={detail}
+            onDetailChange={setDetail}
+            onNavigate={navigate}
+          />
+        );
+    }
+  }
+
+  const checkedAt = {
+    工作台: model.lastAt,
+    设置: model.lastAt,
+    节点与代理: model.lastAt,
+    运行环境: runtimeData?.at,
+    专用浏览器: browserSnapshot?.at,
+  }[page];
   return (
     <WorkspaceShell
       window={{ ...window, close: async () => showExit() }}
@@ -103,75 +168,12 @@ export function DailyWorkspace({
       footer={
         <WorkspaceStatusBar
           status={model.guardianTitle}
-          lastChecked={
-            page === '运行环境'
-              ? formatTime(runtimeData?.at)
-              : page === '专用浏览器'
-                ? formatTime(browserSnapshot?.at)
-                : formatTime(model.lastAt)
-          }
+          lastChecked={formatTime(checkedAt)}
           version={__APP_VERSION__}
         />
       }
     >
-      {page === '设置' ? (
-        <SettingsPage
-          service={service}
-          virtualRuntime={initial.virtualRuntime}
-          preview={preview}
-          onReset={onReset}
-          onBack={() => navigate('工作台')}
-          lastChecked={formatTime(model.lastAt)}
-          onExit={showExit}
-          guardianTitle={model.guardianTitle}
-          onCheck={() => {
-            model.refresh.mutate();
-            navigate('工作台');
-          }}
-        />
-      ) : page === '运行环境' ? (
-        <EnvironmentPage
-          record={model.record}
-          service={environment}
-          onReconfigure={onReconfigure}
-          data={runtimeData}
-          checking={model.refresh.isPending}
-          error={model.observation?.error}
-          refresh={(includeBrowser) =>
-            model.refresh.mutate(includeBrowser ? 'all' : 'runtime')
-          }
-        />
-      ) : page === '专用浏览器' ? (
-        <DailyBrowserPage
-          record={model.record}
-          service={browser}
-          data={browserSnapshot ? browserDetails(browserSnapshot) : undefined}
-          checking={model.refresh.isPending}
-          checkError={model.observation?.error ?? undefined}
-          refresh={() => model.refresh.mutateAsync('browser')}
-        />
-      ) : page === '节点与代理' ? (
-        <DailyNodesPage
-          record={model.record}
-          service={nodes}
-          environment={environment}
-          onBusyChange={setNodesBusy}
-          onApplied={(updated) => {
-            model.setRecord(updated);
-            onRepaired(updated);
-          }}
-        />
-      ) : (
-        <WorkbenchPage
-          model={model}
-          detail={detail}
-          setDetail={(value) =>
-            value === '运行环境' || value === '专用浏览器'
-              ? navigate(value)
-              : setDetail(value)
-          }
-        />
-      )}
+      {renderPage()}
     </WorkspaceShell>
   );
 }

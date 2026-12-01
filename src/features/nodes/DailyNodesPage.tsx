@@ -215,6 +215,12 @@ export function DailyNodesPage({
     dialog?.kind === 'switch'
       ? countryChangeAdvice(code, dialog.node.countryCode)
       : null;
+  function confirmationLabel(kind: 'switch' | 'remove') {
+    if (switching.isPending) return '正在切换并复验…';
+    if (removal.isPending) return '正在删除…';
+    if (kind === 'remove') return '确认删除';
+    return switchAdvice ? '忽略提醒并切换' : '切换并重新检测';
+  }
   return (
     <div className={styles.page} aria-busy={switching.isPending}>
       <WorkspaceHeader title="节点与代理">
@@ -576,15 +582,7 @@ export function DailyNodesPage({
                     : removal.mutate(dialog.node)
                 }
               >
-                {switching.isPending
-                  ? '正在切换并复验…'
-                  : removal.isPending
-                    ? '正在删除…'
-                    : dialog.kind === 'switch'
-                      ? switchAdvice
-                        ? '忽略提醒并切换'
-                        : '切换并重新检测'
-                      : '确认删除'}
+                {confirmationLabel(dialog.kind)}
               </Button>
             </>
           )}

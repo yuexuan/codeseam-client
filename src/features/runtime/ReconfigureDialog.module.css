@@ -126,3 +126,47 @@ button.close {
   color: var(--danger);
   overflow-wrap: anywhere;
 }
+
+.stages {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stages li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  color: var(--muted);
+}
+.stages small {
+  margin-left: auto;
+}
+.stages [data-state='进行中'] {
+  background: var(--selected-surface);
+  color: var(--brand-strong);
+}
+.stages [data-state='已完成'] svg {
+  color: var(--success);
+}
+.stages [data-state='未完成'] {
+  color: var(--danger);
+}
+.progressNote {
+  margin: 0;
+  color: var(--secondary);
+  font-size: var(--font-sm);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stages [data-state='进行中'] svg {
+    animation: prepare-spin 1s linear infinite;
+  }
+}
+@keyframes prepare-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

@@ -1,3 +1,4 @@
+import { listen } from '@tauri-apps/api/event';
 import { commands, type Status } from '../../bindings/commands';
 import { call } from '../../core/ipc/call';
 import type { RuntimeMigration, WorkbenchRecord } from '../workbench';
@@ -32,12 +33,23 @@ export interface RuntimeEnvironmentService {
   repairNode(): Promise<WorkbenchRecord>;
   switchNode(id: string): Promise<WorkbenchRecord>;
   begin(virtualRuntime: boolean): Promise<WorkbenchRecord>;
+  prepareNativeMigration(
+    resume: boolean,
+    progress: (stage: PreparationStage) => void,
+  ): Promise<WorkbenchRecord>;
   cancel(): Promise<WorkbenchRecord>;
   migrate(action: MigrationAction, id?: string): Promise<WorkbenchRecord>;
   migrationRequirements(): Promise<{ browser: string; installed: boolean }>;
 }
+export type PreparationStage = 'close' | 'backup' | 'verify' | 'shutdown';
 export type MigrationAction =
-  'backup' | 'node' | 'restore' | 'verify' | 'login' | 'login_confirm';
+  | 'backup'
+  | 'shutdown'
+  | 'node'
+  | 'restore'
+  | 'verify'
+  | 'login'
+  | 'login_confirm';
 async function operation<T>(action: string, payload: object = {}): Promise<T> {
   return call('workbench_operation', async () => {
     const result = await commands.workbenchOperation(
@@ -56,6 +68,17 @@ export const nativeRuntimeEnvironment: RuntimeEnvironmentService = {
   repairNode: () => operation('node_repair'),
   switchNode: (id) => operation('node_switch', { id }),
   begin: (virtualRuntime) => operation('reconfigure_begin', { virtualRuntime }),
+  async prepareNativeMigration(resume, progress) {
+    const stop = await listen<PreparationStage>(
+      'migration-preparation',
+      (event) => progress(event.payload),
+    );
+    try {
+      return await (resume ? this.migrate('backup') : this.begin(false));
+    } finally {
+      stop();
+    }
+  },
   cancel: () => operation('reconfigure_cancel'),
   migrate: (action, id) => operation(`migration_${action}`, { id }),
   migrationRequirements: () => operation('migration_requirements'),
@@ -66,6 +89,8 @@ export function createRuntimeEnvironmentPreview(
   scenario: string,
   nodes?: NodesService,
 ): RuntimeEnvironmentService {
+  let backupAttempted = false;
+  let shutdownAttempted = false;
   let started = false;
   let stopped = false;
   let attempts = 0;
@@ -83,6 +108,8 @@ export function createRuntimeEnvironmentPreview(
     if (virtualRuntime === undefined && record.reconfiguration?.migration) {
       const original = record.baseline.profile.nodeId;
       if (original) await nodes?.select(original);
+      stopped = false;
+      started = true;
     }
     const updated = {
       ...record,
@@ -116,16 +143,43 @@ export function createRuntimeEnvironmentPreview(
       const migration =
         record.reconfiguration.migration ??
         previewBackup(record.baseline.profile.browserId);
-      if (action === 'node' && id) {
-        await nodes?.select(id);
-        migration.nodeId = id;
-      } else if (action === 'restore') migration.restored = true;
-      else if (action === 'verify') {
-        migration.verified = true;
-        migration.loginOpened = false;
-        migration.loginConfirmed = false;
-      } else if (action === 'login') migration.loginOpened = true;
-      else if (action === 'login_confirm') migration.loginConfirmed = true;
+      switch (action) {
+        case 'backup':
+          break;
+        case 'shutdown':
+          if (!record.reconfiguration.migration)
+            throw new Error('请先完成备份');
+          await new Promise((resolve) => setTimeout(resolve, 650));
+          if (scenario === 'shutdown-retry' && !shutdownAttempted) {
+            shutdownAttempted = true;
+            throw new Error('虚拟机尚未关闭，请重试关机。');
+          }
+          stopped = true;
+          started = false;
+          migration.sourceStopped = true;
+
+          break;
+        case 'node':
+          if (id) {
+            await nodes?.select(id);
+            migration.nodeId = id;
+          }
+          break;
+        case 'restore':
+          migration.restored = true;
+          break;
+        case 'verify':
+          migration.verified = true;
+          migration.loginOpened = false;
+          migration.loginConfirmed = false;
+          break;
+        case 'login':
+          migration.loginOpened = true;
+          break;
+        case 'login_confirm':
+          migration.loginConfirmed = true;
+          break;
+      }
       record.reconfiguration.migration = migration;
       sessionStorage.setItem(
         `codeseam-preview-workbench-${scenario}`,
@@ -271,6 +325,17 @@ export function createRuntimeEnvironmentPreview(
         JSON.stringify(updated),
       );
       return updated;
+    },
+    async prepareNativeMigration(resume, progress) {
+      for (const stage of ['close', 'backup', 'verify'] as const) {
+        progress(stage);
+        await new Promise((resolve) => setTimeout(resolve, 650));
+      }
+      if (scenario === 'migration-retry' && !backupAttempted) {
+        backupAttempted = true;
+        throw new Error('备份完整性校验失败，请重新备份。');
+      }
+      return resume ? this.migrate('backup') : update(false);
     },
     begin: update,
     cancel: () => update(),

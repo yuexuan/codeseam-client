@@ -51,7 +51,7 @@ fn now() -> String {
         .to_string()
 }
 
-pub fn begin(record: &mut Value, input: &Value) -> Result<(), String> {
+pub fn begin(record: &mut Value, input: &Value, progress: &dyn Fn(&str)) -> Result<(), String> {
     if record["nodeRepair"].is_object() {
         return Err("请先完成节点修复后再切换运行环境".into());
     }
@@ -82,7 +82,7 @@ pub fn begin(record: &mut Value, input: &Value) -> Result<(), String> {
         }
     }
     let payload = if record["virtualRuntime"] == true && !target {
-        match observe(record, "pause_apps").and_then(|_| migration::create_backup(record)) {
+        match migration::prepare_backup(record, progress) {
             Ok(payload) => payload,
             Err(error) => {
                 return match resume(record) {
@@ -122,6 +122,10 @@ pub fn cancel(record: &mut Value) -> Result<(), String> {
         vault::save("runtime-v1.dpapi", &bytes)?;
     } else {
         vault::remove("runtime-v1.dpapi")?;
+    }
+    if migration::is_to_native(record) && record["reconfiguration"]["migration"].is_object() {
+        // 先启动原 Guest，启动失败时保留任务供重试，随后才能解锁原应用。
+        observe(record, "start")?;
     }
     record["reconfiguration"] = Value::Null;
     record["observation"] = Value::Null;

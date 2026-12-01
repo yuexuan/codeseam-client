@@ -1,3 +1,4 @@
+import { exitConfirmation, exitStepView } from './exitPresentation';
 import { toast } from '../components/ui/toast';
 import {
   createContext,
@@ -47,6 +48,14 @@ export function ExitProvider({
   );
 }
 export const useAppExit = () => useContext(ExitContext);
+
+const exitStepViews = {
+  failed: { Icon: CircleAlert, style: styles.failed, label: '未完成' },
+  completed: { Icon: CircleCheck, style: styles.done, label: '已完成' },
+  running: { Icon: LoaderCircle, style: styles.spinner, label: '正在进行' },
+  waiting: { Icon: Circle, style: styles.queued, label: '等待应用退出' },
+  queued: { Icon: Circle, style: styles.queued, label: '等待中' },
+};
 
 function ExitDialog({
   service,
@@ -105,43 +114,16 @@ function ExitDialog({
       ).map(([step, label]) => {
         const status = progress[step];
         if (status === 'skipped') return null;
-        const failed = status === 'running' && exit.isError;
-        const active = status === 'running' && exit.isPending;
-        const done = status === 'completed';
-        const Icon = failed
-          ? CircleAlert
-          : done
-            ? CircleCheck
-            : active
-              ? LoaderCircle
-              : Circle;
+        const state = exitStepView(status, exit.isPending, exit.isError);
+        const { Icon, style, label: statusLabel } = exitStepViews[state];
         return (
-          <li key={step} aria-current={active ? 'step' : undefined}>
-            <Icon
-              size={19}
-              aria-hidden="true"
-              className={
-                failed
-                  ? styles.failed
-                  : done
-                    ? styles.done
-                    : active
-                      ? styles.spinner
-                      : styles.queued
-              }
-            />
+          <li
+            key={step}
+            aria-current={state === 'running' ? 'step' : undefined}
+          >
+            <Icon size={19} aria-hidden="true" className={style} />
             <span>{label}</span>
-            <span className={styles.srOnly}>
-              {failed
-                ? '未完成'
-                : done
-                  ? '已完成'
-                  : active
-                    ? '正在进行'
-                    : status === 'waiting'
-                      ? '等待应用退出'
-                      : '等待中'}
-            </span>
+            <span className={styles.srOnly}>{statusLabel}</span>
           </li>
         );
       })}
@@ -175,34 +157,8 @@ function ExitDialog({
   return (
     <ConfirmDialog
       key={confirmForce ? 'force' : 'normal'}
-      title={
-        confirmForce
-          ? '强制结束并退出？'
-          : exit.isError
-            ? '退出未完成'
-            : waiting
-              ? '部分应用尚未退出'
-              : '退出 CodeSeam？'
-      }
-      description={
-        confirmForce
-          ? '强制结束以下应用可能丢失未保存的工作。'
-          : exit.isError
-            ? '关闭操作未完成，请重试。'
-            : waiting
-              ? '后台守护仍在运行，可以继续等待应用退出。'
-              : '退出将关闭当前环境的 Claude 应用和后台守护。使用虚拟机时也会正常关机，请先保存工作。'
-      }
+      {...exitConfirmation(confirmForce, exit.isError, waiting)}
       icon={<LogOut size={21} />}
-      confirmLabel={
-        confirmForce
-          ? '强制结束并退出'
-          : waiting
-            ? '继续等待'
-            : exit.isError
-              ? '重试'
-              : '退出'
-      }
       pending={exit.isPending}
       pendingLabel="正在退出…"
       onCancel={confirmForce ? () => setConfirmForce(false) : onClose}

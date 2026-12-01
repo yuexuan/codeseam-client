@@ -24,7 +24,9 @@ pub async fn workbench_operation(
                 );
             })
         } else {
-            application::workbench::execute(action, payload)
+            application::workbench::execute_with_progress(action, payload, &|step| {
+                let _ = progress_app.emit("migration-preparation", step);
+            })
         }
     })
     .await

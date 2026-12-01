@@ -1,6 +1,18 @@
 import { useRef, type ReactNode } from 'react';
 import styles from './TabList.module.css';
 
+function nextTabIndex(key: string, index: number, count: number) {
+  switch (key) {
+    case 'Home':
+      return 0;
+    case 'End':
+      return count - 1;
+    case 'ArrowRight':
+      return (index + 1) % count;
+    case 'ArrowLeft':
+      return (index + count - 1) % count;
+  }
+}
 export function TabList<T extends string>({
   id,
   label,
@@ -34,16 +46,7 @@ export function TabList<T extends string>({
           disabled={disabled}
           onClick={() => onChange(item.value)}
           onKeyDown={(event) => {
-            const next =
-              event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? items.length - 1
-                  : event.key === 'ArrowRight'
-                    ? (index + 1) % items.length
-                    : event.key === 'ArrowLeft'
-                      ? (index + items.length - 1) % items.length
-                      : undefined;
+            const next = nextTabIndex(event.key, index, items.length);
             if (next === undefined) return;
             event.preventDefault();
             onChange(items[next].value);

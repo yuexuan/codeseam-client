@@ -204,7 +204,10 @@ pub(crate) fn verify_runtime_exit(expected: &NodeSummary) -> Result<(), String> 
     let engine = mihomo::Engine::start(&[config])?;
     let (_, ip, country) = test_listener(engine.ports[0])?;
     if Some(&ip) != expected.exit_ip.as_ref() || country != expected.country_code {
-        return Err("实际出口与当前节点目标不一致，请返回节点页重新测速".into());
+        return Err(format!(
+            "内置代理实测出口 {ip}（{}）与节点记录不一致，请检查本机 VPN/TUN 或返回节点页重新测速",
+            country.as_deref().unwrap_or("地区未知")
+        ));
     }
     with_selected(expected, || Ok(()))
 }

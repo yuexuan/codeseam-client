@@ -1,22 +1,14 @@
-import { toast } from '../../components/ui/toast';
 import { PanelTitle } from '../../components/layout/PanelTitle';
 import { RuntimeIdentity } from '../../components/business/RuntimeIdentity';
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import {
-  Check,
-  ChevronRight,
   Cpu,
-  ExternalLink,
   Globe,
   Grid2X2,
   HardDrive,
-  Layers,
   Link,
   MemoryStick,
   PanelsTopLeft,
-  Play,
-  Square,
   RefreshCw,
   Server,
   ShieldCheck,
@@ -24,9 +16,9 @@ import {
 import { WorkspaceHeader } from '../../components/layout/WorkspaceHeader';
 import { WorkspacePanel } from '../../components/layout/WorkspacePanel';
 import { Button } from '../../components/ui/Button';
-import { StatusLabel } from '../../components/business/StatusLabel';
 import { CheckRow } from '../../components/business/CheckRow';
 import { ReconfigureDialog } from './ReconfigureDialog';
+import { RuntimeSummary } from './RuntimeSummary';
 import type {
   EnvironmentDetails,
   RuntimeEnvironmentService,
@@ -52,26 +44,8 @@ export function EnvironmentPage({
   refresh: (includeBrowser?: boolean) => void;
 }) {
   const [switching, setSwitching] = useState(false);
+  const [operating, setOperating] = useState(false);
   const virtual = record.virtualRuntime;
-  const [targetRuntime, setTargetRuntime] = useState(virtual);
-  const console = useMutation({
-    mutationFn: () => service.openConsole(),
-    onSuccess: () =>
-      toast.success(
-        import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)
-          ? '开发预览：已模拟打开虚拟机窗口'
-          : '已打开当前虚拟机连接窗口',
-      ),
-  });
-  const reconfigure = useMutation({
-    mutationFn: () => service.begin(targetRuntime),
-    onSuccess: onReconfigure,
-  });
-  const power = useMutation({
-    mutationFn: (action: 'start' | 'stop') =>
-      action === 'stop' ? service.stop() : service.start(),
-    onSettled: () => refresh(true),
-  });
   const loading = checking && !data;
   const validationIssue =
     error ||
@@ -79,12 +53,7 @@ export function EnvironmentPage({
     (data && !Array.isArray(data.checks)
       ? '运行环境检测结果格式无效，请重新检测。'
       : null);
-  const busy =
-    checking || console.isPending || reconfigure.isPending || power.isPending;
-  const running = data?.state === 'Running' || data?.state === 'Paused';
-  const controllable = ['Running', 'Paused', 'Off', 'Saved'].includes(
-    data?.state ?? '',
-  );
+  const busy = checking || switching || operating;
   const p = record.baseline.profile;
   const unit = (value: number | null | undefined, suffix = ' GB') =>
     value == null ? '待读取' : `${value}${suffix}`;
@@ -109,89 +78,16 @@ export function EnvironmentPage({
           exitIp={data?.exitIp ?? '当前出口待检测'}
         />
       </WorkspaceHeader>
-      <WorkspacePanel className={styles.hero}>
-        <div className={styles.runtimeIcon}>
-          <Layers />
-          {data?.online && <Check />}
-        </div>
-        <div className={styles.runtimeCopy}>
-          <h2>
-            {loading
-              ? '正在检测运行环境'
-              : virtual
-                ? data?.state === 'Running'
-                  ? '虚拟机运行中'
-                  : data?.state === 'Off'
-                    ? '虚拟机已关闭'
-                    : data?.state === 'Saved'
-                      ? '虚拟机已保存'
-                      : data?.state === 'Paused'
-                        ? '虚拟机已暂停'
-                        : '虚拟机状态待确认'
-                : '本机运行环境'}
-          </h2>
-          <p>
-            {virtual ? 'Hyper-V' : 'Native'} · {data?.name ?? '环境信息待读取'}
-            {data?.system && ` · ${data.system.split(' · ')[0]}`}
-          </p>
-        </div>
-        <div className={styles.actions}>
-          <StatusLabel
-            status={
-              loading ? 'scanning' : data?.online ? 'satisfied' : 'unknown'
-            }
-            label={
-              virtual
-                ? data?.online
-                  ? 'Guest 在线'
-                  : data
-                    ? 'Guest 未连接'
-                    : 'Guest 待检测'
-                : data?.online
-                  ? '本机在线'
-                  : '待检测'
-            }
-          />
-          {virtual && (
-            <Button
-              className={styles.power}
-              disabled={busy || !controllable}
-              onClick={() => power.mutate(running ? 'stop' : 'start')}
-            >
-              {running ? <Square size={17} /> : <Play size={17} />}
-              {power.isPending
-                ? power.variables === 'stop'
-                  ? '正在停止…'
-                  : '正在启动…'
-                : running
-                  ? '停止虚拟机'
-                  : '启动虚拟机'}
-            </Button>
-          )}
-          {virtual && data?.state === 'Running' && (
-            <Button
-              className={styles.console}
-              disabled={busy}
-              onClick={() => console.mutate()}
-            >
-              <ExternalLink size={17} />
-              {console.isPending ? '正在打开…' : '查看桌面'}
-            </Button>
-          )}
-          <Button
-            className={styles.reconfigure}
-            disabled={busy}
-            onClick={() => {
-              reconfigure.reset();
-              setTargetRuntime(virtual);
-              setSwitching(true);
-            }}
-          >
-            重新配置运行环境
-            <ChevronRight size={17} />
-          </Button>
-        </div>
-      </WorkspacePanel>
+      <RuntimeSummary
+        virtual={virtual}
+        service={service}
+        data={data}
+        checking={checking}
+        error={error}
+        refresh={refresh}
+        onReconfigure={() => setSwitching(true)}
+        onBusyChange={setOperating}
+      />
       <div className={styles.columns}>
         <WorkspacePanel
           className={styles.panel}
@@ -320,11 +216,9 @@ export function EnvironmentPage({
       {switching && (
         <ReconfigureDialog
           virtual={virtual}
-          target={targetRuntime}
-          onSelect={setTargetRuntime}
-          pending={reconfigure.isPending}
+          service={service}
           onClose={() => setSwitching(false)}
-          onConfirm={() => reconfigure.mutate()}
+          onReady={onReconfigure}
         />
       )}
     </div>

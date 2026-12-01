@@ -6,12 +6,13 @@ import {
 } from 'lucide-react';
 import type { Status } from '../../bindings/commands';
 import styles from './StatusLabel.module.css';
-const labels: Record<Status, string> = {
-  satisfied: '已检测',
-  pending: '待处理',
-  unknown: '无法确认',
-  optional: '可选',
-  unsupported: '不支持',
+const presentations = {
+  satisfied: { Icon: CircleCheck, label: '已检测' },
+  pending: { Icon: CircleAlert, label: '待处理' },
+  unsupported: { Icon: CircleAlert, label: '不支持' },
+  scanning: { Icon: LoaderCircle, label: '检测中' },
+  unknown: { Icon: CircleHelp, label: '无法确认' },
+  optional: { Icon: CircleHelp, label: '可选' },
 };
 export function StatusLabel({
   status,
@@ -20,20 +21,11 @@ export function StatusLabel({
   status: Status | 'scanning';
   label?: string;
 }) {
-  const Icon =
-    status === 'satisfied'
-      ? CircleCheck
-      : status === 'pending' || status === 'unsupported'
-        ? CircleAlert
-        : status === 'scanning'
-          ? LoaderCircle
-          : CircleHelp;
+  const Icon = presentations[status].Icon;
   return (
     <span className={`${styles.status} ${styles[status]}`}>
       <Icon size={18} aria-hidden="true" />
-      <span>
-        {label ?? (status === 'scanning' ? '检测中' : labels[status])}
-      </span>
+      <span>{label ?? presentations[status].label}</span>
     </span>
   );
 }

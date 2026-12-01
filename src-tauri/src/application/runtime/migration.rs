@@ -15,7 +15,10 @@ fn state(record: &Value) -> &Value {
     &record["reconfiguration"]["migration"]
 }
 
-pub(crate) fn create_backup(record: &Value) -> Result<Value, String> {
+pub(crate) fn prepare_backup(record: &Value, progress: &dyn Fn(&str)) -> Result<Value, String> {
+    progress("close");
+    super::management::observe(record, "pause_apps")?;
+    progress("backup");
     let id = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_err(|e| e.to_string())?
@@ -23,8 +26,20 @@ pub(crate) fn create_backup(record: &Value) -> Result<Value, String> {
         .to_string();
     let path = vault::dir()?.join("RuntimeHistory").join(&id);
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-    let evidence = platform::migration::backup(&record["baseline"]["profile"], &path)?;
+    platform::migration::backup(&record["baseline"]["profile"], &path)?;
+    progress("verify");
+    let evidence = platform::migration::run("verify", &path, None)?;
     Ok(json!({"id":id,"browser":evidence["browser"],"counts":evidence["counts"]}))
+}
+
+pub(crate) fn shutdown_source(record: &mut Value) -> Result<(), String> {
+    id(state(record))?;
+    let result = super::management::observe(record, "exit_runtime")?;
+    if result["state"] != "Off" || result["stopped"] != true {
+        return Err("来源虚拟机尚未正常关机，请检查 Hyper-V 状态后重试关机".into());
+    }
+    record["reconfiguration"]["migration"]["sourceStopped"] = json!(true);
+    Ok(())
 }
 
 fn folder(record: &Value) -> Result<PathBuf, String> {
@@ -176,6 +191,13 @@ pub(crate) fn confirm_login(record: &mut Value) -> Result<(), String> {
 }
 
 pub(crate) fn validate_commit(record: &Value, browser: &str) -> Result<(), String> {
+    if state(record)["sourceStopped"] != true {
+        return Err("来源虚拟机尚未确认关机".into());
+    }
+    let power = super::management::observe(record, "power_state")?;
+    if power["state"] != "Off" {
+        return Err("来源虚拟机已再次启动。请正常关闭该虚拟机后重新确认切换".into());
+    }
     verified_runtime(record)?;
     if state(record)["loginConfirmed"] != true || browser_id(record)? != browser {
         return Err("请先完成本机验收并确认登录状态".into());

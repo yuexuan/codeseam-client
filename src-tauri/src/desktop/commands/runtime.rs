@@ -51,10 +51,7 @@ pub async fn read_hyperv_compatibility(
 #[specta::specta]
 pub async fn read_runtime(state: tauri::State<'_, Operations>) -> Result<RuntimeReport, AppError> {
     let started = Instant::now();
-    let _guard = state
-        .environment
-        .try_lock()
-        .map_err(|_| AppError::new("read_runtime", "已有检测或恢复正在执行".into()))?;
+    let _guard = state.wait("read_runtime").await?;
     let result = tokio::task::spawn_blocking(application::runtime::read)
         .await
         .map_err(|e| e.to_string())

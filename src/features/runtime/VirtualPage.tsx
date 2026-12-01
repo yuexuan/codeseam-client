@@ -43,6 +43,18 @@ const tasks = [
   ['验证 IPv4 / IPv6 / UDP', Monitor],
   ['生成候选环境基线', ShieldCheck],
 ] as const;
+function GuestTaskStatus({
+  status,
+  installing,
+}: {
+  status?: string;
+  installing: boolean;
+}) {
+  if (status === 'satisfied') return <Check />;
+  if (status === 'running' || installing)
+    return <LoaderCircle className={styles.spin} />;
+  return status === 'failed' ? '失败' : '待检测';
+}
 export function VirtualPage({
   onBack,
   onContinue = () => {},
@@ -247,6 +259,31 @@ export function VirtualPage({
     : phase === 'guest' || phase === 'installing'
       ? '初始化虚拟机环境'
       : '创建独立运行环境';
+  function resourceTitle() {
+    if (resource.isPending) return '正在读取系统组件状态…';
+    if (resource.isError) return '虚拟化环境检测失败';
+    return r?.reboot
+      ? 'Hyper-V 已启用，需要重启系统'
+      : '当前需要准备 Windows 虚拟化组件';
+  }
+  function installProgress() {
+    if (phase !== 'installing') return `${guest.data?.progress ?? 0}%`;
+    if (action.isError) return '初始化失败，可重试';
+    return installStep === 'download' ? '准备安装镜像…' : '正在创建虚拟机…';
+  }
+  function continueLabel() {
+    if (
+      (guestFailed && phase === 'guest') ||
+      (action.isError && phase === 'installing')
+    )
+      return '重试';
+    if (!action.isPending)
+      return phase === 'guest' || preparing ? '下一步 →' : '创建';
+    if (phase !== 'guest') return '正在初始化…';
+    return action.variables === 'retry'
+      ? '正在重试初始化…'
+      : '正在确认 Guest 与虚拟机窗口…';
+  }
   function field(
     key: keyof VMConfig,
     label: string,
@@ -310,15 +347,7 @@ export function VirtualPage({
           <div className={styles.hero}>
             {r?.reboot ? <RefreshCw /> : <Monitor />}
             <div>
-              <h2>
-                {resource.isPending
-                  ? '正在读取系统组件状态…'
-                  : resource.isError
-                    ? '虚拟化环境检测失败'
-                    : r?.reboot
-                      ? 'Hyper-V 已启用，需要重启系统'
-                      : '当前需要准备 Windows 虚拟化组件'}
-              </h2>
+              <h2>{resourceTitle()}</h2>
               <p>
                 {resource.isError
                   ? '请重新检测。'
@@ -400,15 +429,7 @@ export function VirtualPage({
                       : undefined
                 }
               />
-              <strong>
-                {phase === 'installing'
-                  ? action.isError
-                    ? '初始化失败，可重试'
-                    : installStep === 'download'
-                      ? '准备安装镜像…'
-                      : '正在创建虚拟机…'
-                  : `${guest.data?.progress ?? 0}%`}
-              </strong>
+              <strong>{installProgress()}</strong>
             </div>
             {tasks.map(([label, Icon], index) => (
               <div className={styles.task} key={label}>
@@ -423,18 +444,14 @@ export function VirtualPage({
                       : '等待前序任务完成')}
                 </span>
                 <span>
-                  {guest.data?.tasks?.[index]?.status === 'satisfied' ? (
-                    <Check />
-                  ) : guest.data?.tasks?.[index]?.status === 'running' ||
-                    (index === 0 &&
-                      phase === 'installing' &&
-                      !action.isError) ? (
-                    <LoaderCircle className={styles.spin} />
-                  ) : guest.data?.tasks?.[index]?.status === 'failed' ? (
-                    '失败'
-                  ) : (
-                    '待检测'
-                  )}
+                  {
+                    <GuestTaskStatus
+                      status={guest.data?.tasks?.[index]?.status}
+                      installing={
+                        index === 0 && phase === 'installing' && !action.isError
+                      }
+                    />
+                  }
                 </span>
               </div>
             ))}
@@ -598,18 +615,7 @@ export function VirtualPage({
             )
           }
         >
-          {(guestFailed && phase === 'guest') ||
-          (action.isError && phase === 'installing')
-            ? '重试'
-            : action.isPending
-              ? phase === 'guest'
-                ? action.variables === 'retry'
-                  ? '正在重试初始化…'
-                  : '正在确认 Guest 与虚拟机窗口…'
-                : '正在初始化…'
-              : phase === 'guest' || preparing
-                ? '下一步 →'
-                : '创建'}
+          {continueLabel()}
         </Button>
       </WizardActions>
     </div>

@@ -31,6 +31,30 @@ Probe 'time_sync' '时间同步' {
  $value=if($enabled){'已开启'}else{'未开启'}
  Add 'time_sync' '时间同步' $value $status "Windows 时间服务：$($service.State)；启动方式：$($service.StartMode)。匹配条件为服务开启，不代表已实测同步偏差。" 'Win32_Service / W32Time'
 }
+Probe 'host_proxy' '本机代理' {
+ $signals=@()
+ $policy=Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\CurrentVersion\Internet Settings' -Name ProxySettingsPerUser -ErrorAction SilentlyContinue
+ $scope=if($null -ne $policy -and $policy.ProxySettingsPerUser -eq 0){'HKLM:'}else{'HKCU:'}
+ $internet=Get-ItemProperty -LiteralPath ($scope+'\Software\Microsoft\Windows\CurrentVersion\Internet Settings') -ErrorAction Stop
+ if($internet.ProxyEnable -eq 1){$signals+='Windows 手动代理'}
+ if($internet.AutoConfigURL){$signals+='PAC 自动配置'}
+ $envNames=@('HTTP_PROXY','HTTPS_PROXY','ALL_PROXY' | Where-Object { [Environment]::GetEnvironmentVariable($_,'Process') })
+ if($envNames.Count){$signals+=($envNames -join ' / ')}
+ # 只查询本地路由表；两个目标分别覆盖常见分流 VPN 的两个 IPv4 半区。
+ $adapters=@(Get-NetAdapter -IncludeHidden | Where-Object Status -eq 'Up')
+ $routes=@(foreach($destination in @('1.1.1.1','208.67.222.222')){
+   Find-NetRoute -RemoteIPAddress $destination -ErrorAction Stop | Where-Object DestinationPrefix
+ })
+ $tunnels=@($adapters | Where-Object {
+   $_.ifIndex -in $routes.InterfaceIndex -and
+     ($_.InterfaceType -in @(23,131) -or ($_.Name+' '+$_.InterfaceDescription) -match '(?i)wintun|wireguard|tap-windows|openvpn|tailscale|clash|sing-box|mihomo|\b(tun|tunnel|vpn)\b')
+ })
+ if($tunnels.Count){$signals+=('隧道路由 · '+(($tunnels | ForEach-Object Name) -join ' / '))}
+ $value=if($signals.Count){$signals -join '；'}else{'未发现手动代理、PAC、代理环境变量或已识别的隧道路由'}
+ $detail=if($tunnels.Count){'当前路由经过隧道，内置代理可能再次经由 VPN/TUN。调整 DNS 或 IPv6 前，请先暂停该隧道，再重新检测。'}else{'专用浏览器使用内置代理的独立本地端口。按网络出口和 DNS 的实测结果决定是否继续。'}
+ $status=if($tunnels.Count){'pending'}else{'optional'}
+ Add 'host_proxy' '本机代理' $value $status $detail 'Windows Internet 设置 / 进程环境 / IPv4 路由表'
+}
 Probe 'dns' 'DNS 路径' {
  $active=@(Get-NetAdapter -IncludeHidden | Where-Object { $_.Status -eq 'Up' })
  if(!$active.Count){throw '未找到已连接网卡'}

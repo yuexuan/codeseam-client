@@ -45,6 +45,13 @@ function sortNodes(nodes: NodeSummary[], sort: 'default' | 'asc' | 'desc') {
   });
 }
 
+const latencyLabels = new Map([
+  ['testing', '测试中'],
+  ['failed', '检测失败'],
+  ['queued', '等待测速'],
+  ['connected', '未知'],
+  ['unknown', '未知'],
+]);
 export function NodeEditor({
   service,
   onStateChange,
@@ -202,15 +209,7 @@ export function NodeEditor({
     }
   }, [activeId, testing.isPending]);
   const statusText = (node: NodeSummary | undefined) =>
-    node?.status === 'testing'
-      ? '测试中'
-      : node?.status === 'failed'
-        ? '检测失败'
-        : node?.status === 'queued'
-          ? '等待测速'
-          : ['connected', 'unknown'].includes(node?.status ?? '')
-            ? '未知'
-            : '待测试';
+    latencyLabels.get(node?.status ?? '') ?? '待测试';
   const latencyClass = (node: NodeSummary | undefined) =>
     node?.latency != null
       ? node.latency < 300

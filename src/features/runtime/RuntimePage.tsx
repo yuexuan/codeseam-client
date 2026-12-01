@@ -22,7 +22,7 @@ import {
   Info,
 } from 'lucide-react';
 import type { RuntimeService } from '../../services/runtime';
-import type { RuntimeSetting } from '../../bindings/commands';
+import type { Check, RuntimeSetting } from '../../bindings/commands';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Surface } from '../../components/ui/Surface';
@@ -39,14 +39,47 @@ const icons = {
   dns: Shield,
   ipv6: Network,
   udp: Monitor,
+  host_proxy: Network,
 };
-const settings: { id: RuntimeSetting; label: string; check: string }[] = [
-  { id: 'timezone', label: '时区设置', check: 'timezone' },
-  { id: 'language', label: '系统语言', check: 'language' },
-  { id: 'dns', label: 'DNS 配置', check: 'dns' },
-  { id: 'ipv6', label: 'IPv6 设置', check: 'ipv6' },
-  { id: 'time_sync', label: '时间同步', check: 'time_sync' },
+const settings: {
+  id: RuntimeSetting;
+  label: string;
+  check: string;
+  actionLabel: string;
+}[] = [
+  {
+    id: 'timezone',
+    label: '时区设置',
+    check: 'timezone',
+    actionLabel: '一键设置',
+  },
+  { id: 'language', label: '系统语言', check: 'language', actionLabel: '修改' },
+  { id: 'dns', label: 'DNS 配置', check: 'dns', actionLabel: '一键设置' },
+  { id: 'ipv6', label: 'IPv6 设置', check: 'ipv6', actionLabel: '全部关闭' },
+  {
+    id: 'time_sync',
+    label: '时间同步',
+    check: 'time_sync',
+    actionLabel: '一键开启',
+  },
 ];
+function checkStatusLabel({ status, id }: Check) {
+  if (status === 'satisfied') return '匹配';
+  if (status === 'optional')
+    return id === 'culture' || id === 'host_proxy' ? '已读取' : '后续检测';
+  if (status !== 'pending') return '待检测';
+  if (id === 'host_proxy') return '隧道已启用';
+  return id === 'timezone' || id === 'exit' ? '不一致' : '待处理';
+}
+function migrationBrowserLabel(browser: {
+  pending: boolean;
+  error?: string;
+  installed: boolean;
+}) {
+  if (browser.pending) return '正在检测';
+  if (browser.error) return '读取失败';
+  return browser.installed ? '可用' : '请安装或重新检测';
+}
 export function RuntimePage({
   service,
   onBack,
@@ -56,6 +89,7 @@ export function RuntimePage({
   onBusyChange,
   migration = false,
   migrationBrowser,
+  migrationNodeId,
 }: {
   service: RuntimeService;
   onBack: () => void;
@@ -64,13 +98,23 @@ export function RuntimePage({
   initialMode?: 'native' | 'virtual';
   onBusyChange?: (busy: boolean) => void;
   migration?: boolean;
+  migrationNodeId?: string;
   migrationBrowser?: {
     name: string;
     installed: boolean;
     pending: boolean;
+    error?: string;
     refresh: () => void;
   };
 }) {
+  function settingsNotice() {
+    if (tunnelActive)
+      return '当前路由经过 VPN/TUN。若需调整 DNS 或 IPv6，请先暂停隧道并重新检测，以免改动代理网卡。';
+    if (settingsOpened) return '语言修改完成后请重新检测。';
+    return migration
+      ? '设置调整会影响当前 Windows 环境。确认应用后将自动复验。'
+      : '一键应用所选设置，需要时请求管理员授权，完成后自动复查。DNS 作用于已连接网卡；检测匹配后自动解锁继续。';
+  }
   const client = useQueryClient();
   const [dns, setDns] = useState('cloudflare');
   const [phase, setPhase] = useState<
@@ -86,8 +130,12 @@ export function RuntimePage({
   const [settingsOpened, setSettingsOpened] = useState(false);
   const [settingConfirmation, setSettingConfirmation] =
     useState<RuntimeSetting>();
+  const reportKey = migration
+    ? ['runtime', 'migration', migrationNodeId]
+    : ['runtime'];
   const report = useQuery({
-    queryKey: ['runtime'],
+    queryKey: reportKey,
+    refetchOnMount: 'always',
     queryFn: () => service.read(),
     gcTime: 0,
     enabled: phase === 'choose' || phase === 'native',
@@ -127,7 +175,7 @@ export function RuntimePage({
     },
     onSuccess: (updated, setting) => {
       setSettingConfirmation(undefined);
-      client.setQueryData(['runtime'], updated);
+      client.setQueryData(reportKey, updated);
       setSettingsOpened(false);
       toast.success(
         setting === 'ipv6'
@@ -140,6 +188,9 @@ export function RuntimePage({
     },
   });
   const data = report.data;
+  const tunnelActive = data?.checks.some(
+    (check) => check.id === 'host_proxy' && check.status === 'pending',
+  );
   const targetTimezone = data?.targetTimezone ?? '';
   const busy =
     report.isFetching ||
@@ -199,7 +250,10 @@ export function RuntimePage({
         }
       >
         <div className={styles.node}>
-          当前节点：<strong>{data?.node.name ?? '读取中'}</strong>
+          当前节点：
+          <strong>
+            {data?.node.name ?? (report.isError ? '未取得检测结果' : '读取中')}
+          </strong>
           <br />
           <span>
             {data?.node.exitIp ?? '出口待读取'} ·{' '}
@@ -220,6 +274,16 @@ export function RuntimePage({
               {phase === 'native' && '重新检测'}
             </Button>
           </div>
+          {report.isError && (
+            <p role="alert" className={styles.error}>
+              本机检测失败：{report.error.message}。可重新检测。
+            </p>
+          )}
+          {migrationBrowser?.error && (
+            <p role="alert" className={styles.error}>
+              专用浏览器检测失败：{migrationBrowser.error}
+            </p>
+          )}
           {report.isFetching && <p role="status">正在读取本机环境…</p>}
           <div>
             {migrationBrowser && (
@@ -234,13 +298,7 @@ export function RuntimePage({
                       ? 'satisfied'
                       : 'pending'
                 }
-                statusLabel={
-                  migrationBrowser.pending
-                    ? '正在检测'
-                    : migrationBrowser.installed
-                      ? '可用'
-                      : '请安装或重新检测'
-                }
+                statusLabel={migrationBrowserLabel(migrationBrowser)}
               />
             )}
             {data?.checks.map((check) => {
@@ -251,21 +309,21 @@ export function RuntimePage({
                   title={`${check.detail}\n来源：${check.source}`}
                   icon={Icon}
                   label={check.label}
-                  value={check.value}
-                  status={report.isFetching ? 'scanning' : check.status}
-                  statusLabel={
-                    check.status === 'satisfied'
-                      ? '匹配'
-                      : check.status === 'optional'
-                        ? check.id === 'culture'
-                          ? '已读取'
-                          : '后续检测'
-                        : check.status === 'pending'
-                          ? check.id === 'timezone' || check.id === 'exit'
-                            ? '不一致'
-                            : '待处理'
-                          : '待检测'
+                  value={
+                    check.id === 'host_proxy' ||
+                    (check.blocking && check.detail) ? (
+                      <>
+                        {check.value}
+                        <small className={styles.checkDetail}>
+                          {check.detail}
+                        </small>
+                      </>
+                    ) : (
+                      check.value
+                    )
                   }
+                  status={report.isFetching ? 'scanning' : check.status}
+                  statusLabel={checkStatusLabel(check)}
                 />
               );
             })}
@@ -369,6 +427,9 @@ export function RuntimePage({
                       disabled={
                         busy ||
                         !data ||
+                        report.isError ||
+                        (tunnelActive &&
+                          (setting.id === 'dns' || setting.id === 'ipv6')) ||
                         (setting.id === 'timezone' && !targetTimezone)
                       }
                       onClick={() =>
@@ -382,24 +443,14 @@ export function RuntimePage({
                       <Pencil size={18} />
                       {applying.isPending && applying.variables === setting.id
                         ? '正在应用…'
-                        : setting.id === 'ipv6'
-                          ? '全部关闭'
-                          : setting.id === 'time_sync'
-                            ? '一键开启'
-                            : setting.id === 'language'
-                              ? '修改'
-                              : '一键设置'}
+                        : setting.actionLabel}
                     </Button>
                   </div>
                 ))}
               </div>
               <p className={styles.notice} role="status">
                 <Info size={21} />
-                {settingsOpened
-                  ? '语言修改完成后请重新检测。'
-                  : migration
-                    ? '设置调整会影响当前 Windows 环境。确认应用后将自动复验。'
-                    : '一键应用所选设置，需要时请求管理员授权，完成后自动复查。DNS 作用于已连接网卡；检测匹配后自动解锁继续。'}
+                {settingsNotice()}
               </p>
             </Surface>
           )}
