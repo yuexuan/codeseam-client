@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { Select } from '../../components/ui/Select';
+import { TextInput } from '../../components/ui/TextInput';
 import { DetailDialog } from '../../components/ui/DetailDialog';
 import { Button } from '../../components/ui/Button';
 import { formatTime, type WorkbenchRecord } from '../../services/workbench';
@@ -223,7 +224,11 @@ function EventHistory({
     <>
       <label className={styles.filter}>
         事件等级
-        <Select value={level} onChange={(e) => setLevel(e.target.value)}>
+        <Select
+          size="sm"
+          value={level}
+          onChange={(e) => setLevel(e.target.value)}
+        >
           <option value="all">全部</option>
           <option value="warning">提醒</option>
           <option value="success">成功</option>
@@ -232,7 +237,8 @@ function EventHistory({
       </label>
       <label className={styles.filter}>
         日期{' '}
-        <input
+        <TextInput
+          size="sm"
           type="date"
           value={day}
           onChange={(event) => setDay(event.target.value)}
@@ -241,6 +247,7 @@ function EventHistory({
       <label className={styles.filter}>
         对象{' '}
         <Select
+          size="sm"
           value={object}
           onChange={(event) => setObject(event.target.value)}
         >

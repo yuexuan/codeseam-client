@@ -77,29 +77,13 @@
   gap: 1.25rem;
   align-items: end;
 }
-.layout textarea {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  padding: 0.7rem;
-}
-.layout textarea::placeholder {
-  color: var(--muted);
-}
-.clashForm textarea {
+.clashInput {
   min-height: 7.1rem;
   resize: none;
-  font-size: 1.05rem;
+  font-size: var(--font-base);
 }
 .importButton {
   min-width: 7.2rem;
-  padding: 0.55rem 0.7rem;
-  min-height: 3rem;
-  font-size: var(--font-subtitle);
 }
 .clashForm .importButton {
   margin-bottom: 0.5rem;
@@ -120,10 +104,6 @@
 }
 .nodeRow[data-unavailable] {
   opacity: 0.62;
-}
-.testButton {
-  padding: 0.3rem 1rem;
-  font-size: var(--font-subtitle);
 }
 .nodeList {
   flex: 1;
@@ -244,15 +224,6 @@
   align-items: center;
   gap: 0.5rem;
 }
-.connected {
-  padding: 0.2rem 0.8rem;
-  border-radius: var(--radius-sm);
-  background: var(--connected-surface);
-  color: var(--success);
-  font-size: var(--font-subtitle);
-  font-weight: 700;
-  white-space: nowrap;
-}
 .empty {
   text-align: center;
   padding: 2.5rem 1rem;
@@ -339,21 +310,6 @@
   display: flex;
   align-items: center;
   gap: 0.35rem;
-}
-.iconButton {
-  display: grid;
-  place-items: center;
-  min-width: 2.5rem;
-  min-height: 2.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--secondary);
-  cursor: pointer;
-}
-.iconButton:disabled {
-  opacity: 0.45;
-  cursor: default;
 }
 .slow {
   color: var(--warning);

@@ -1,18 +1,53 @@
 .input {
   width: 100%;
   min-width: 0;
-  min-height: 2.75rem;
+  min-height: var(--control-height-md);
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--text);
-  background: var(--surface);
+  background: var(--control-bg);
   font: inherit;
+  line-height: 1.45;
+  transition:
+    border-color 120ms,
+    background 120ms;
 }
+
+.sm {
+  min-height: var(--control-height-sm);
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-sm);
+}
+
 .input::placeholder {
   color: var(--muted);
 }
+
+.input:read-only {
+  background: var(--surface);
+  color: var(--secondary);
+}
+
 .input:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.input:hover:not(:disabled, :read-only) {
+  border-color: var(--brand);
+}
+
+@media (forced-colors: active) {
+  .input {
+    background: Field;
+    color: FieldText;
+    border-color: FieldText;
+  }
+
+  .input:disabled {
+    color: GrayText;
+    border-color: GrayText;
+    opacity: 1;
+  }
 }

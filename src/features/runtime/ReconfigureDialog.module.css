@@ -29,14 +29,6 @@ dialog.dialog {
 .note p {
   margin: var(--space-1) 0 0;
 }
-button.close {
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-  color: var(--muted);
-}
 .body {
   display: grid;
   gap: var(--space-5);
@@ -116,11 +108,6 @@ button.close {
   border-top: 1px solid var(--separator);
   padding-block: var(--space-3);
 }
-.footer button {
-  font-size: var(--font-sm);
-  min-width: 0;
-  padding: var(--space-2) var(--space-4);
-}
 .error {
   margin: 0;
   color: var(--danger);
@@ -160,13 +147,6 @@ button.close {
   color: var(--secondary);
   font-size: var(--font-sm);
 }
-@media (prefers-reduced-motion: no-preference) {
-  .stages [data-state='进行中'] svg {
-    animation: prepare-spin 1s linear infinite;
-  }
-}
-@keyframes prepare-spin {
-  to {
-    transform: rotate(360deg);
-  }
+.stages [data-state='进行中'] svg {
+  animation: codeseam-spin 1s linear infinite;
 }

@@ -33,17 +33,6 @@
   margin: 0;
   color: var(--secondary);
 }
-.header button {
-  display: grid;
-  place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
 .editor {
   flex: 1;
   min-height: 0;
@@ -73,24 +62,11 @@
   flex-shrink: 0;
   gap: 0.7rem;
 }
-.actions button {
-  min-width: 0;
-  padding: 0.7rem 1rem;
-  font-size: 0.95rem;
-}
-.header button:hover {
-  background: var(--hover);
-}
 .footer .error {
   color: var(--danger);
 }
 .spinning {
-  animation: spin 1.2s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: codeseam-spin 1.2s linear infinite;
 }
 @media (width <= 760px) {
   .header,
@@ -107,10 +83,5 @@
   .actions {
     justify-content: flex-end;
     flex-wrap: wrap;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spinning {
-    animation: none;
   }
 }

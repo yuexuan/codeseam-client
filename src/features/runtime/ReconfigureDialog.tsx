@@ -131,7 +131,8 @@ export function ReconfigureDialog({
         </div>
         {!preparing && (
           <Button
-            className={styles.close}
+            variant="ghost"
+            size="icon-sm"
             aria-label="关闭"
             disabled={pending}
             onClick={dismiss}
@@ -231,7 +232,7 @@ export function ReconfigureDialog({
       </div>
       {(!preparing || operation.isError) && (
         <footer className={styles.footer}>
-          <Button disabled={pending} onClick={dismiss}>
+          <Button size="sm" disabled={pending} onClick={dismiss}>
             {preparing
               ? close.isPending
                 ? '正在返回…'
@@ -240,6 +241,7 @@ export function ReconfigureDialog({
           </Button>
           <Button
             variant="primary"
+            size="sm"
             disabled={pending}
             onClick={() => {
               close.reset();

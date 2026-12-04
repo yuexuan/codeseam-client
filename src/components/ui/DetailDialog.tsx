@@ -27,15 +27,16 @@ export function DetailDialog({
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           autoFocus
           disabled={locked}
           onClick={onClose}
           aria-label="关闭详情"
         >
-          <X />
-        </button>
+          <X size={18} />
+        </Button>
       </header>
       {children}
       <Button disabled={locked} onClick={onClose}>

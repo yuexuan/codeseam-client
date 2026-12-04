@@ -1,6 +1,6 @@
 .viewport {
   position: fixed;
-  z-index: 1000;
+  z-index: var(--z-toast);
   position-anchor: --toast-top-edge;
   top: calc(var(--titlebar-height) + var(--space-2));
   top: calc(anchor(bottom, var(--titlebar-height)) + var(--space-2));

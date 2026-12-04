@@ -8,6 +8,8 @@ import { WindowShell } from '../components/layout/WindowShell';
 import { Button } from '../components/ui/Button';
 import { DetailDialog } from '../components/ui/DetailDialog';
 import { RuntimePage } from '../features/runtime/RuntimePage';
+import { ClaudePage } from '../features/claude/ClaudePage';
+import { setupIndex, type SetupStep } from '../core/setupSteps';
 import { BrowserPage } from '../features/browser/BrowserPage';
 import { CompletionPage } from '../features/browser/CompletionPage';
 import type { RuntimeService } from '../services/runtime';
@@ -24,7 +26,7 @@ export function RuntimeReconfiguration({
   environment,
   browser,
   workbench,
-  claude,
+  claudeForRuntime,
   controls,
   preview,
   onComplete,
@@ -34,12 +36,12 @@ export function RuntimeReconfiguration({
   environment: RuntimeEnvironmentService;
   browser: BrowserService;
   workbench: WorkbenchService;
-  claude: ClaudeService;
+  claudeForRuntime: (virtual: boolean) => ClaudeService;
   controls: WindowControls;
   preview: boolean;
   onComplete: (record: WorkbenchRecord) => void;
 }) {
-  const [step, setStep] = useState(3);
+  const [step, setStep] = useState<SetupStep>('runtime');
   const [result, setResult] = useState<BrowserResult>();
   const [cancelling, setCancelling] = useState(false);
   const [guestBusy, setGuestBusy] = useState(false);
@@ -49,6 +51,7 @@ export function RuntimeReconfiguration({
   const pending = record.reconfiguration;
   if (!pending) throw new Error('缺少运行环境重新配置任务');
   const target = pending.virtualRuntime;
+  const claude = claudeForRuntime(target);
   const cancel = useMutation({
     mutationFn: () => environment.cancel(),
     onSuccess: onComplete,
@@ -57,7 +60,7 @@ export function RuntimeReconfiguration({
     <WindowShell
       window={controls}
       preview={preview}
-      step={step}
+      step={setupIndex(step)}
       virtualRuntime={target}
       footer={null}
     >
@@ -71,23 +74,30 @@ export function RuntimeReconfiguration({
           取消切换
         </Button>
       </div>
-      {step === 3 ? (
+      {step === 'runtime' ? (
         <RuntimePage
           service={runtime}
           initialMode={target ? 'virtual' : 'native'}
           onBusyChange={setGuestBusy}
           onBack={() => setCancelling(true)}
           onVirtualChange={() => {}}
-          onContinue={() => setStep(4)}
+          onContinue={() => setStep('claude')}
         />
-      ) : step === 4 ? (
+      ) : step === 'claude' ? (
+        <ClaudePage
+          service={claude}
+          virtualRuntime={target}
+          onBack={() => setStep('runtime')}
+          onContinue={() => setStep('browser')}
+        />
+      ) : step === 'browser' ? (
         <BrowserPage
           service={browser}
           virtualRuntime={target}
-          onBack={() => setStep(3)}
+          onBack={() => setStep('claude')}
           onContinue={(value) => {
             setResult(value);
-            setStep(5);
+            setStep('complete');
           }}
         />
       ) : (
@@ -98,7 +108,7 @@ export function RuntimeReconfiguration({
             workbench={workbench}
             virtualRuntime={target}
             cleanupService={claude}
-            onBack={() => setStep(4)}
+            onBack={() => setStep('browser')}
             onComplete={onComplete}
             reconfiguration
             initialAlias={record.alias}

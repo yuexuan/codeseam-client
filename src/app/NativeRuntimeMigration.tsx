@@ -197,6 +197,7 @@ export function NativeRuntimeMigration({
         step === 0 ? (
           <Button
             variant="primary"
+            size="lg"
             disabled={busy || !country || !nodeReady || availability.mismatch}
             onClick={() => action.mutate('node')}
           >
@@ -208,6 +209,7 @@ export function NativeRuntimeMigration({
             {back}
             <Button
               variant="primary"
+              size="lg"
               disabled={busy}
               onClick={() => {
                 if (task.loginConfirmed) commit.mutate();

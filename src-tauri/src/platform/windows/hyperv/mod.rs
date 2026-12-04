@@ -22,6 +22,7 @@ fn controller_script() -> String {
             "# GUEST_BROWSER",
             include_str!("guest_browser.ps1").trim_start_matches('\u{feff}'),
         )
+        .replace("# GUEST_CLAUDE", include_str!("guest_claude.ps1"))
         .replace("# DAILY_RUNTIME", include_str!("daily_virtual_runtime.ps1"))
         .replace("# NODE_REPAIR", include_str!("node_repair.ps1"))
         .replace("# MIGRATION_BACKUP", include_str!("migration_backup.ps1"))

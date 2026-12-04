@@ -17,6 +17,7 @@ import {
 import { WorkspacePanel } from '../../components/layout/WorkspacePanel';
 import { WorkspaceHeader } from '../../components/layout/WorkspaceHeader';
 import { Button } from '../../components/ui/Button';
+import { DropdownMenu } from '../../components/ui/DropdownMenu';
 import { formatTime } from '../../services/workbench';
 import type { WorkbenchModel } from './useWorkbench';
 import webIcon from '../../assets/claude-web.svg';
@@ -40,7 +41,6 @@ export function WorkbenchPage({
   onDetailChange: (detail: WorkbenchDetail | null) => void;
   onNavigate: (destination: WorkspaceDestination) => void;
 }) {
-  const [menu, setMenu] = useState('');
   const {
     primaryAppAction,
     refresh,
@@ -81,7 +81,9 @@ export function WorkbenchPage({
           <Monitor size={36} />
           <strong>{environmentTitle}</strong>
           <span>{same ? '环境与正式基线一致' : '请核对当前环境与基线'}</span>
-          <button
+          <Button
+            variant="outline"
+            size="icon-sm"
             className={styles.iconButton}
             title="环境详情"
             aria-label="环境详情"
@@ -89,8 +91,8 @@ export function WorkbenchPage({
               onDetailChange({ kind: 'environment', title: '环境详情' })
             }
           >
-            <Layers />
-          </button>
+            <Layers size={18} />
+          </Button>
         </div>
         <div>
           <ShieldCheck size={39} />
@@ -100,15 +102,20 @@ export function WorkbenchPage({
               guardian?.limitation ||
               (canLaunch ? '持续监控运行环境' : '等待当前运行环境的检测结果')}
           </span>
-          <button
+          <Button
+            variant="outline"
+            size="icon-sm"
             className={styles.iconButton}
             title="重新检测"
             aria-label="重新检测"
             disabled={refresh.isPending || open.isPending}
             onClick={() => refresh.mutate()}
           >
-            <RefreshCw className={refresh.isPending ? styles.spinning : ''} />
-          </button>
+            <RefreshCw
+              size={18}
+              className={refresh.isPending ? styles.spinning : ''}
+            />
+          </Button>
         </div>
       </WorkspacePanel>
       <WorkspacePanel className={styles.apps}>
@@ -157,70 +164,69 @@ export function WorkbenchPage({
                     {state(id)}
                   </span>
                 </div>
-                <div className={styles.actionWrap}>
-                  <div
-                    className={`${styles.split} ${id === 'web' ? styles.primary : ''}`}
-                  >
-                    <button
-                      disabled={pending || !primary.enabled}
-                      onClick={activate}
+                <DropdownMenu
+                  className={styles.actionWrap}
+                  label={`${name} 操作`}
+                  items={[
+                    {
+                      id: 'detail',
+                      label: '查看详情',
+                      onSelect: () =>
+                        onDetailChange({ kind: 'app', app: id, title: name }),
+                    },
+                    {
+                      id: 'refresh',
+                      label: '重新检测',
+                      disabled: refresh.isPending,
+                      onSelect: () => refresh.mutate(),
+                    },
+                    ...(id === 'web'
+                      ? [
+                          {
+                            id: 'browser',
+                            label: '浏览器环境',
+                            onSelect: () => onNavigate('专用浏览器'),
+                          },
+                        ]
+                      : []),
+                    ...(id === 'web' && running
+                      ? [
+                          { kind: 'separator' as const, id: 'stop-separator' },
+                          {
+                            id: 'stop',
+                            label: '停止专用浏览器',
+                            tone: 'danger' as const,
+                            disabled: pending,
+                            onSelect: () =>
+                              control.mutate({ app: 'web', action: 'stop' }),
+                          },
+                        ]
+                      : []),
+                  ]}
+                  renderTrigger={(triggerProps) => (
+                    <div
+                      className={`${styles.split} ${id === 'web' ? styles.primary : ''}`}
                     >
-                      {(control.isPending && control.variables.app === id) ||
-                      (open.isPending && open.variables === id)
-                        ? '处理中…'
-                        : primary.label}
-                    </button>
-                    <button
-                      aria-label={`${name} 更多操作`}
-                      aria-expanded={menu === id}
-                      onClick={() => setMenu(menu === id ? '' : id)}
-                    >
-                      <ChevronDown size={17} />
-                    </button>
-                  </div>
-                  {menu === id && (
-                    <div className={styles.menu}>
                       <button
-                        onClick={() => {
-                          onDetailChange({ kind: 'app', app: id, title: name });
-                          setMenu('');
-                        }}
+                        type="button"
+                        disabled={pending || !primary.enabled}
+                        onClick={activate}
                       >
-                        查看详情
+                        {(control.isPending && control.variables.app === id) ||
+                        (open.isPending && open.variables === id)
+                          ? '处理中…'
+                          : primary.label}
                       </button>
                       <button
-                        disabled={refresh.isPending}
-                        onClick={() => {
-                          refresh.mutate();
-                          setMenu('');
-                        }}
+                        type="button"
+                        {...triggerProps}
+                        aria-label={`${name} 更多操作`}
                       >
-                        重新检测
+                        <ChevronDown size={17} aria-hidden="true" />
                       </button>
-                      {id === 'web' && running && (
-                        <button
-                          disabled={pending}
-                          onClick={() => {
-                            control.mutate({ app: 'web', action: 'stop' });
-                            setMenu('');
-                          }}
-                        >
-                          停止专用浏览器
-                        </button>
-                      )}
-                      {id === 'web' && (
-                        <button
-                          onClick={() => {
-                            onNavigate('专用浏览器');
-                            setMenu('');
-                          }}
-                        >
-                          浏览器环境
-                        </button>
-                      )}
                     </div>
                   )}
-                </div>
+                />
               </div>
             );
           })}
@@ -350,12 +356,14 @@ export function WorkbenchPage({
             守护动态
           </PanelTitle>
           <Button
+            variant="outline"
+            size="sm"
             onClick={() =>
               onDetailChange({ kind: 'history', title: '全部守护记录' })
             }
           >
             查看全部守护记录
-            <ChevronRight size={20} />
+            <ChevronRight size={18} />
           </Button>
         </header>
         {latest.length ? (

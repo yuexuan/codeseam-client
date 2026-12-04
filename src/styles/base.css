@@ -1,6 +1,10 @@
 * {
   box-sizing: border-box;
 }
+html {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
 body {
   margin: 0;
   color: var(--text);
@@ -12,7 +16,7 @@ header[data-tauri-drag-region] {
 #root::after {
   content: '';
   position: fixed;
-  z-index: 9999;
+  z-index: var(--z-window-frame);
   inset: 0;
   pointer-events: none;
   border: 1px solid var(--window-edge);
@@ -42,7 +46,17 @@ textarea:focus-visible {
 svg {
   flex-shrink: 0;
 }
+@keyframes codeseam-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  @keyframes codeseam-spin {
+    to {
+      transform: none;
+    }
+  }
   * {
     transition: none;
     animation: none;

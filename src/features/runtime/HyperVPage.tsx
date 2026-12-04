@@ -105,6 +105,8 @@ export function HyperVPage({
         }
         action={
           <Button
+            variant="secondary"
+            size="icon"
             className={styles.refresh}
             aria-label="重新检测 Hyper-V 兼容性"
             title="重新检测"
@@ -155,6 +157,7 @@ export function HyperVPage({
         <BackButton onClick={onBack} disabled={report.isFetching} />
         <Button
           variant="primary"
+          size="lg"
           disabled={
             report.isFetching || report.isError || !checks || unsupported
           }

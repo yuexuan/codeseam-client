@@ -34,7 +34,7 @@ import {
   preview,
   workbench,
   nodes,
-  claude,
+  claudeForRuntime,
   browser,
   environment,
   reconfigurationRuntime,
@@ -127,7 +127,7 @@ function Content({ onReset }: { onReset: () => void }) {
         environment={environment}
         browser={browser}
         workbench={workbench}
-        claude={claude}
+        claudeForRuntime={claudeForRuntime}
         controls={controls}
         preview={preview}
         onComplete={completeReconfiguration}

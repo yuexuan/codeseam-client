@@ -45,14 +45,7 @@
   font-size: 1.1rem;
 }
 .summary .refresh {
-  color: var(--brand);
-  border-color: var(--brand);
-  width: 2.9rem;
   margin-left: auto;
-  box-shadow: none;
-}
-.refresh svg {
-  width: 1.1rem;
 }
 .columns {
   display: grid;
@@ -81,13 +74,6 @@
   margin: 0 auto 0 0;
   white-space: nowrap;
 }
-.panelHeading > button {
-  color: var(--brand);
-  border-color: var(--brand);
-  box-shadow: none;
-  font-size: 0.98rem;
-  white-space: nowrap;
-}
 .profileBody {
   padding: 0.9rem 1.5rem 0.2rem;
 }
@@ -101,7 +87,6 @@
   width: 4rem;
   height: 4rem;
   object-fit: contain;
-  transform: scale(2.727);
 }
 .browser > div {
   min-width: 0;
@@ -165,30 +150,6 @@
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
   padding-bottom: 0.05rem;
-}
-.profileActions > button {
-  min-width: 0;
-  min-height: 3rem;
-  padding: 0.5rem;
-  font-size: 1.2rem;
-}
-.profileActions > button + button {
-  color: var(--brand-strong);
-  border-color: var(--brand);
-  box-shadow: none;
-}
-.page .profileActions > button:first-child {
-  color: var(--on-primary);
-}
-.page .profileActions > button {
-  font-size: 1.25rem;
-  font-weight: 650;
-}
-.page .panelHeading > button {
-  font-weight: 600;
-}
-.page .profileActions > button + button {
-  color: var(--brand-strong);
 }
 .panelHeading > .recheck {
   display: flex;
@@ -280,18 +241,10 @@
   color: var(--secondary);
 }
 .parameterContent dd {
-  font-weight: 650;
+  font-weight: 600;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.parameterContent dl > div > span {
-  color: var(--muted);
-  font-size: 0.78rem;
-  padding: 0.05rem 0.3rem;
-  border: 1px solid var(--line);
-  border-radius: 4px;
   white-space: nowrap;
 }
 .error,

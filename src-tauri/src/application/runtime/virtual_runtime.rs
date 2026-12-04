@@ -29,6 +29,7 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
         "status",
         "restart",
         "initialize",
+        "claude_cleanup",
         "browser_prepare",
         "ensure_ready",
         "observe",
@@ -50,7 +51,7 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
         let encrypted = crate::platform::credentials::crypt(&bytes, true)?;
         input["encryptedProvider"] = STANDARD.encode(encrypted).into();
         Some(selected)
-    } else if ["create", "ensure_ready", "browser_prepare", "repair_node"].contains(&action.as_str())
+    } else if ["create", "ensure_ready", "browser_prepare", "repair_node", "claude_cleanup"].contains(&action.as_str())
     {
         Some(nodes::read()?.selected_verified()?.clone())
     } else {
@@ -59,6 +60,7 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
     if [
         "initialize",
         "ensure_ready",
+        "claude_cleanup",
         "browser_prepare",
         "repair_node",
     ]
@@ -72,6 +74,10 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
     }
     if action == "repair_node" {
         input["nodeConfig"] = nodes::virtual_node_config()?;
+    }
+    if action == "claude_cleanup" {
+        input["helper"] = serde_json::to_value(std::env::current_exe().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
     }
     let result = crate::platform::hyperv::run(&action, input, node)?;
     if action == "repair_node" {

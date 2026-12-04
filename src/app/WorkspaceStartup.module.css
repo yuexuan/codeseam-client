@@ -119,17 +119,7 @@
   color: var(--danger);
 }
 .spinner {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(1turn);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
+  animation: codeseam-spin 1s linear infinite;
 }
 .footer {
   display: flex;
@@ -151,9 +141,4 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.actions button {
-  min-width: 0;
-  font-size: 15px;
-  padding: 8px 14px;
 }

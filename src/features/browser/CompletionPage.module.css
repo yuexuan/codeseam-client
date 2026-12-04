@@ -20,10 +20,6 @@
   align-items: center;
   gap: 1rem;
 }
-.panelTitle > span {
-  color: var(--brand-strong);
-  font-size: var(--font-sm);
-}
 .page h2 {
   font-size: 1.35rem;
   display: flex;
@@ -96,9 +92,6 @@
 }
 .app button {
   min-width: 8rem;
-  min-height: 2.5rem;
-  padding: 0.45rem 1rem;
-  font-size: var(--font-xs);
 }
 .footerNote {
   margin: 0 auto 0 0;

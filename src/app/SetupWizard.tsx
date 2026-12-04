@@ -1,3 +1,4 @@
+import { adjacentStep, setupIndex, type SetupStep } from '../core/setupSteps';
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { WindowShell } from '../components/layout/WindowShell';
@@ -22,21 +23,12 @@ import {
   preview,
   native,
   nodes,
-  claude,
+  claudeForRuntime,
   browser,
   controls,
   workbench,
 } from './services';
 
-const setupSteps = [
-  'preflight',
-  'nodes',
-  'claude',
-  'runtime',
-  'browser',
-  'complete',
-] as const;
-type SetupStep = (typeof setupSteps)[number];
 type WizardLocation =
   Exclude<SetupStep, 'complete'> | { result: BrowserResult };
 function initialStep(): WizardLocation {
@@ -68,8 +60,11 @@ export function SetupWizard({
   const [virtualRuntime, setVirtualRuntime] = useState(
     preview && params.has('virtual'),
   );
+  const claude = claudeForRuntime(virtualRuntime);
   const scanning = scan.isPending;
   const error = startup.error?.message ?? scan.error?.message ?? '';
+  const back = () => setStep(adjacentStep(step, -1));
+  const next = () => setStep(adjacentStep(step, 1));
   function renderStep() {
     if (typeof location !== 'string')
       return (
@@ -77,7 +72,7 @@ export function SetupWizard({
           result={location.result}
           service={browser}
           virtualRuntime={virtualRuntime}
-          onBack={() => setStep('browser')}
+          onBack={back}
           workbench={workbench}
           cleanupService={claude}
           onComplete={onComplete}
@@ -105,19 +100,14 @@ export function SetupWizard({
         return (
           <ClaudePage
             service={claude}
-            virtualRuntime={false}
-            onBack={() => setStep('nodes')}
-            onContinue={() => setStep('runtime')}
+            virtualRuntime={virtualRuntime}
+            onBack={back}
+            onContinue={next}
           />
         );
       case 'runtime':
         if (preview && params.has('virtual'))
-          return (
-            <VirtualPage
-              onBack={() => setStep('claude')}
-              onContinue={() => setStep('browser')}
-            />
-          );
+          return <VirtualPage onBack={back} onContinue={next} />;
         if (!native)
           return (
             <section>
@@ -126,15 +116,15 @@ export function SetupWizard({
                 运行环境检测仅使用本机 Windows
                 数据，请安装并打开桌面应用，完成节点出口测试后进入此步骤。
               </p>
-              <BackButton onClick={() => setStep('claude')} />
+              <BackButton onClick={back} />
             </section>
           );
         return (
           <RuntimePage
             service={nativeRuntime}
             onVirtualChange={setVirtualRuntime}
-            onBack={() => setStep('claude')}
-            onContinue={() => setStep('browser')}
+            onBack={back}
+            onContinue={next}
           />
         );
       case 'browser':
@@ -142,7 +132,7 @@ export function SetupWizard({
           <BrowserPage
             service={browser}
             virtualRuntime={virtualRuntime}
-            onBack={() => setStep('runtime')}
+            onBack={back}
             onContinue={(result) => {
               setStep({ result });
             }}
@@ -154,16 +144,15 @@ export function SetupWizard({
     <WindowShell
       window={controls}
       preview={preview}
-      step={setupSteps.indexOf(step)}
+      step={setupIndex(step)}
       virtualRuntime={virtualRuntime}
       footer={
         (step === 'preflight' || step === 'nodes') && (
           <>
-            {step === 'nodes' && (
-              <BackButton onClick={() => setStep('preflight')} />
-            )}
+            {step === 'nodes' && <BackButton onClick={back} />}
             <Button
               variant="primary"
+              size="lg"
               disabled={
                 step === 'preflight'
                   ? !scan.data ||
@@ -172,7 +161,7 @@ export function SetupWizard({
                     scan.data.checks.some((check) => check.blocking)
                   : !nodeReady
               }
-              onClick={() => setStep(step === 'preflight' ? 'nodes' : 'claude')}
+              onClick={next}
             >
               下一步
               <ArrowRight size={23} />

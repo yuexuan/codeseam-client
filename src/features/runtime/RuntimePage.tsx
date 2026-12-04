@@ -493,6 +493,7 @@ export function RuntimePage({
         />
         <Button
           variant="primary"
+          size="lg"
           disabled={
             busy ||
             (phase === 'choose' && mode === 'virtual'

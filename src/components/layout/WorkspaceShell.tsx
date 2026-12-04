@@ -9,10 +9,10 @@ import styles from './WorkspaceShell.module.css';
 export type WorkspaceDestination =
   '工作台' | '运行环境' | '节点与代理' | '专用浏览器' | '设置';
 const destinations = [
-  { name: '工作台', icon: Home },
-  { name: '运行环境', icon: Layers },
-  { name: '节点与代理', icon: Share2 },
-  { name: '专用浏览器', icon: Orbit },
+  { name: '工作台', shortLabel: '工作台', icon: Home },
+  { name: '运行环境', shortLabel: '环境', icon: Layers },
+  { name: '节点与代理', shortLabel: '节点', icon: Share2 },
+  { name: '专用浏览器', shortLabel: '浏览器', icon: Orbit },
 ] as const;
 
 export function WorkspaceShell({
@@ -40,7 +40,7 @@ export function WorkspaceShell({
       <aside className={styles.sidebar}>
         <img src={logo} alt="CodeSeam" draggable={false} />
         <nav aria-label="主导航">
-          {destinations.map(({ name, icon: Icon }) => (
+          {destinations.map(({ name, shortLabel, icon: Icon }) => (
             <button
               key={name}
               type="button"
@@ -51,7 +51,8 @@ export function WorkspaceShell({
               className={active === name ? styles.active : ''}
               onClick={() => onNavigate(name)}
             >
-              <Icon />
+              <Icon aria-hidden="true" />
+              <span aria-hidden="true">{shortLabel}</span>
             </button>
           ))}
         </nav>
@@ -64,7 +65,8 @@ export function WorkspaceShell({
           className={`${styles.settings} ${active === '设置' ? styles.active : ''}`}
           onClick={() => onNavigate('设置')}
         >
-          <Settings />
+          <Settings aria-hidden="true" />
+          <span aria-hidden="true">设置</span>
         </button>
       </aside>
       <header className={styles.titlebar} data-tauri-drag-region>

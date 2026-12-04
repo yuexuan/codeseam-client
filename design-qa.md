@@ -1,3 +1,5 @@
+> 本文件仅记录视觉质检、对照证据与验收结论；严格的 UI 规范与组件归属定义见 [design-guide.md](design-guide.md)。
+
 # 工作台与窗口边框 · 2026-11-27
 
 final result: passed
@@ -92,16 +94,9 @@ final result: passed
 
 [P3] 若以后要求逐像素还原，可替换为经授权的原稿内核图标。公共背景、字体与状态色目前遵循现有产品 token。
 
-## 全页面组件清单 · 2026-11-24
+## 全页面组件核对 · 2026-11-24
 
-### 组件归属
-
-| 目录 | 负责的内容 | 页面如何使用 |
-| --- | --- | --- |
-| `src/components/ui` | Button、TextInput、Select、Checkbox、Radio、Switch、Surface、Dialog、DetailDialog、TabList | 声明操作、原生字段属性、禁用状态和可访问名称。Dialog 管理模态和焦点恢复，TabList 管理方向键、Home 和 End。 |
-| `src/components/layout` | WindowShell、WorkspaceShell、WindowActions、WizardHeader、WizardActions、BackButton、WorkspaceHeader、WorkspacePanel、PanelTitle、WorkspaceStatusBar、SettingGroup、SettingRow | 外壳负责窗口与导航，页头负责标题，面板负责内容编排。向导操作区通过 WizardActions 接入固定页脚。 |
-| `src/components/business` | StatusLabel、DetectionSummary、CheckRow、RuntimeIdentity | 调用方传入检测状态、文案、运行环境和出口数据。组件统一展示，状态判定与数据读取归功能模块。 |
-| `src/features` 与 `src/app` | NodeEditor、NodeEditorDialog、ProxyFields 及各页专用内容 | 节点功能复用编辑器和字段，应用层负责启动修复、切换环境与跨页流程。 |
+组件分层与目录职责定义见 [design-guide.md](design-guide.md#4-组件归属与复用边界)；以下为本次逐页核对结果：
 
 ### 逐页对照
 
@@ -109,8 +104,8 @@ final result: passed
 | --- | --- | --- |
 | 环境预检 | WizardHeader、DetectionSummary、CheckRow | 分组、阻塞项、重新检测 |
 | 向导节点与代理 | WizardHeader、NodeEditor、ProxyFields、TabList | 导入节点、协议选择、测试与删除确认 |
-| Claude 应用 | WizardHeader、Checkbox、WizardActions | 应用选择、清理进度、备份结果 |
 | 运行环境 | WizardHeader、CheckRow、Select、Radio | 模式选择、区域设置与匹配文案 |
+| Claude 应用 | WizardHeader、Checkbox、WizardActions | 第 4 步按第 3 步确认的环境扫描、备份、清理与恢复。往返切换 Native / Virtual 后，检查清理页目标和完成页摘要均对应新选择 |
 | Hyper-V 检测 | WizardHeader、DetectionSummary、StatusLabel | 能力分组、检测来源及继续条件 |
 | 虚拟环境配置 | WizardHeader、TextInput、Select、WizardActions | 资源配置、创建和初始化的阶段进度 |
 | 浏览器准备 | WizardHeader、CheckRow、Select | 准备顺序、浏览器参数和验证结果 |
@@ -121,7 +116,7 @@ final result: passed
 | 日常浏览器 | WorkspaceHeader、WorkspacePanel、RuntimeIdentity、TabList、DetailDialog | Profile、浏览器验证与参数分组 |
 | 设置与重置 | WorkspaceHeader、SettingGroup、SettingRow、Switch、Checkbox、Radio、DetailDialog | 偏好分组、重置范围与备份选择 |
 | 启动检查与节点修复 | WindowShell、WindowActions、WizardHeader、Surface、CheckRow、StatusLabel、Button、NodeEditorDialog、NodeEditor | 检查进度、失败原因与修复后重试；直接使用公共主题 token |
-| 运行环境重配 | WindowShell、RuntimePage、BrowserPage、CompletionPage、DetailDialog | 候选环境、取消切换与正式基线交接 |
+| 运行环境重配 | WindowShell、RuntimePage、ClaudePage、BrowserPage、CompletionPage、DetailDialog | 候选环境、取消切换与正式基线交接 |
 
 逐页组件归属按源代码核对。开发预览的对照截图位于 `docs/tasks/evidence/2026-11-24-component-audit/`。其中 08–10 记录节点编辑、键盘切换到代理表单和确认弹窗，11 记录最小窗口下的预检，12–13 记录从浏览器准备进入最终确认。系统检测、真实窗口控制和虚拟机操作需在桌面环境另行验证。
 

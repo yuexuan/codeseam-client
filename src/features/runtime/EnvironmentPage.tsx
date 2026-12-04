@@ -165,7 +165,9 @@ export function EnvironmentPage({
               `当前正式运行环境 · 最近复验 ${data ? formatTime(data.at) : '尚未完成'}`}
           </span>
           <Button
-            variant="icon"
+            variant="ghost"
+            size="icon-sm"
+            className={styles.refresh}
             aria-label="重新检测运行环境"
             title="重新检测"
             disabled={busy}

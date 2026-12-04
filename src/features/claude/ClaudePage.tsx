@@ -27,23 +27,26 @@ import type { ClaudeService, CleanupAction } from '../../services/claude';
 import styles from './ClaudePage.module.css';
 export function ClaudePage({
   service,
-  virtualRuntime = false,
+  virtualRuntime,
   onBack,
   onContinue,
 }: {
   service: ClaudeService;
-  virtualRuntime?: boolean;
+  virtualRuntime: boolean;
   onBack: () => void;
   onContinue: () => void;
 }) {
+  const target = virtualRuntime ? 'Guest 虚拟机' : '本机';
   const client = useQueryClient();
   const [excluded, setExcluded] = useState<string[]>([]);
   const report = useQuery({
     queryKey: ['claude', virtualRuntime],
+    staleTime: 0,
     queryFn: () => service.run('scan'),
   });
+  const data = report.isError ? undefined : report.data;
   const selected =
-    report.data?.items.filter((item) => !excluded.includes(item.id)) ?? [];
+    data?.items.filter((item) => !excluded.includes(item.id)) ?? [];
   const operation = useMutation({
     mutationFn: (action: CleanupAction) =>
       service.run(
@@ -64,13 +67,13 @@ export function ClaudePage({
   });
   const busy = operation.isPending;
   const scanning = report.isFetching;
-  const data = report.data;
   function operationStatus() {
     if (busy)
       return operation.variables === 'restore'
         ? '正在恢复原配置并复验，请稍候…'
         : '正在备份、校验、清理并复验，请稍候…';
     if (scanning) return '正在扫描…';
+    if (report.isError) return '扫描失败，请重新扫描';
     return operation.isSuccess ? '复验完成' : '扫描完成，可选择清理或直接跳过';
   }
   function continueLabel() {
@@ -85,7 +88,7 @@ export function ClaudePage({
     <div className={styles.page}>
       <WizardHeader
         title="Claude 配置清理"
-        description={<> 清理旧连接与运行配置，为新的运行环境做好准备。 </>}
+        description={`在所选运行环境（${target}）中扫描、备份和清理 Claude 配置。`}
       />
       <div className={styles.columns}>
         <Surface className={styles.main}>
@@ -106,8 +109,10 @@ export function ClaudePage({
             </Button>
           </div>
           <p className={styles.count}>
-            {scanning ? (
-              '正在扫描本机 Claude 配置…'
+            {report.isError ? (
+              <span role="alert">{report.error.message}</span>
+            ) : scanning ? (
+              `正在扫描${target} Claude 配置…`
             ) : (
               <>
                 检测到 <strong>{data?.items.length ?? 0}</strong> 项待处理配置
@@ -147,9 +152,7 @@ export function ClaudePage({
             {!scanning && data?.items.length === 0 && (
               <p className={styles.empty}>
                 <CircleCheck />
-                {virtualRuntime
-                  ? 'Guest 清理尚未接通，可跳过继续准备浏览器。'
-                  : '未发现需要清理的配置，可以直接下一步。'}
+                未发现需要清理的配置，可以直接下一步。
               </p>
             )}
           </div>
@@ -160,6 +163,7 @@ export function ClaudePage({
             </p>
             <Button
               variant="primary"
+              size="lg"
               disabled={busy || scanning || !selected.length}
               onClick={() => operation.mutate('clean')}
             >
@@ -174,9 +178,7 @@ export function ClaudePage({
               <Search />
               扫描摘要
             </h2>
-            <p>
-              已扫描 <strong>2</strong> 款应用
-            </p>
+            <p>{data ? '已扫描 2 款应用' : '等待应用检测结果'}</p>
             {[
               ['Claude Code', data?.codeInstalled, SquareTerminal],
               ['Claude Desktop', data?.desktopInstalled, Monitor],
@@ -189,9 +191,11 @@ export function ClaudePage({
                   <span>
                     {scanning
                       ? '检测中'
-                      : installed
-                        ? '已安装'
-                        : '未检测到安装'}
+                      : !data
+                        ? '未知'
+                        : installed
+                          ? '已安装'
+                          : '未检测到安装'}
                   </span>
                 </div>
               );
@@ -260,6 +264,7 @@ export function ClaudePage({
           {!!data?.items.length && <span>可保留现有配置并跳过</span>}
           <Button
             variant="primary"
+            size="lg"
             disabled={busy || scanning || !data || report.isError}
             onClick={onContinue}
           >

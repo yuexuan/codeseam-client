@@ -47,17 +47,21 @@ export function ConfirmDialog({
       {description && <p id={descriptionId}>{description}</p>}
       {children}
       <footer className={styles.actions}>
-        <Button autoFocus disabled={pending} onClick={onCancel}>
+        <Button size="sm" autoFocus disabled={pending} onClick={onCancel}>
           {cancelLabel}
         </Button>
         {additionalAction && (
-          <Button disabled={pending} onClick={additionalAction.onClick}>
+          <Button
+            size="sm"
+            disabled={pending}
+            onClick={additionalAction.onClick}
+          >
             {additionalAction.label}
           </Button>
         )}
         <Button
           variant="primary"
-          className={styles.confirm}
+          size="sm"
           disabled={pending}
           onClick={onConfirm}
         >

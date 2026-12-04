@@ -64,66 +64,12 @@
   gap: 0.65rem;
   flex-shrink: 0;
 }
-.actions .primary {
+.primaryAction {
   min-width: 9rem;
-  min-height: 2.75rem;
-  padding: 0.6rem 1.1rem;
-  background: var(--brand-strong);
-  border-color: var(--brand-strong);
-  font-size: 1.05rem;
   white-space: nowrap;
-  box-shadow: none;
-}
-.actions .more {
-  width: 2.75rem;
-  height: 2.75rem;
-  padding: 0;
-  box-shadow: none;
-}
-.menuAnchor {
-  position: relative;
 }
 .menu {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + 0.5rem);
-  right: 0;
-  width: max-content;
   min-width: 13rem;
-  padding: 0.35rem;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-solid);
-  box-shadow: 0 6px 20px var(--line);
-}
-.menu button {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  width: 100%;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  padding: 0.65rem 0.75rem;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.menu button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-.menu button:focus-visible,
-.menu button:hover:enabled {
-  background: var(--hover);
-}
-.menu .stop {
-  color: var(--danger);
-}
-.separator {
-  margin: 0.3rem;
-  border-top: 1px solid var(--line);
 }
 .feedback {
   margin-top: 0.9rem;
@@ -134,12 +80,7 @@
   overflow-wrap: anywhere;
 }
 .spin {
-  animation: rotate 1s linear infinite;
-}
-@keyframes rotate {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: codeseam-spin 1s linear infinite;
 }
 @container (width < 48rem) {
   .main {
@@ -150,7 +91,7 @@
     padding-left: 3.95rem;
     box-sizing: border-box;
   }
-  .menu {
+  .actions .menu {
     right: auto;
     left: 0;
   }
@@ -169,13 +110,8 @@
   .actions {
     padding-left: 2.8rem;
   }
-  .menu {
+  .actions .menu {
     right: 0;
     left: auto;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .spin {
-    animation: none;
   }
 }

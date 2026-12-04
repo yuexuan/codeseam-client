@@ -6,14 +6,10 @@
 }
 .refresh {
   margin-left: auto;
-  width: 2.4rem;
-  height: 2.4rem;
-  padding: 0;
-  flex-shrink: 0;
 }
 .refresh svg {
-  width: 1.9rem;
-  height: 1.9rem;
+  width: 1.5rem;
+  height: 1.5rem;
 }
 .columns {
   display: grid;
@@ -68,12 +64,7 @@
   color: var(--brand-strong);
 }
 .spin {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: codeseam-spin 1s linear infinite;
 }
 @media (width <= 1300px) {
   .panel {

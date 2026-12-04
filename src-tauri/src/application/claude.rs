@@ -56,6 +56,15 @@ fn cleaned(mut value: Value, id: &str) -> Value {
     }
     value
 }
+pub fn execute(action: &str, ids: Vec<String>) -> Result<CleanupReport, String> {
+    match action {
+        "scan" => read(),
+        "clean" => clean(ids),
+        "restore" => restore(),
+        _ => Err("未知清理操作".into()),
+    }
+}
+
 pub fn read() -> Result<CleanupReport, String> {
     let targets = targets()?;
     let mut items = Vec::new();

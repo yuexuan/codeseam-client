@@ -93,7 +93,8 @@ export function PreflightPage({
         description={<> 检查这台电脑是否已准备好运行 Claude 全家桶 </>}
       >
         <Button
-          variant="icon"
+          variant="secondary"
+          size="icon"
           aria-label="重新检测"
           disabled={scanning}
           onClick={onRefresh}

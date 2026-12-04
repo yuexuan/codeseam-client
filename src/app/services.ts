@@ -13,7 +13,11 @@ import {
   nativeRuntimeEnvironment,
   createRuntimeEnvironmentPreview,
 } from '../services/runtime/environment';
-import { nativeClaude, createClaudePreview } from '../services/claude';
+import {
+  nativeClaude,
+  virtualClaude,
+  createClaudePreview,
+} from '../services/claude';
 import { nativeBrowser, createBrowserPreview } from '../services/browser';
 import {
   nativeDailyBrowser,
@@ -44,7 +48,10 @@ export const preflightService: EnvironmentService = preview
   ? createPreview(scenario)
   : nativeEnvironment;
 export const nodes = preview ? createNodesPreview(scenario) : nativeNodes;
-export const claude = preview ? createClaudePreview(scenario) : nativeClaude;
+const hostCleanup = preview ? createClaudePreview(scenario) : nativeClaude;
+const guestCleanup = preview ? createClaudePreview(scenario) : virtualClaude;
+export const claudeForRuntime = (virtual: boolean) =>
+  virtual ? guestCleanup : hostCleanup;
 export const browser = preview ? createBrowserPreview(scenario) : nativeBrowser;
 export const environment = preview
   ? createRuntimeEnvironmentPreview(() => workbench.read(), scenario, nodes)

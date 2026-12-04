@@ -32,8 +32,10 @@ import {
   type ProxyProtocol,
 } from '../../services/nodes';
 import { hasNewerVersion, nodeAvailability } from '../../services/nodes/model';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Surface } from '../../components/ui/Surface';
+import { Textarea } from '../../components/ui/Textarea';
 import styles from './NodeEditor.module.css';
 
 function sortNodes(nodes: NodeSummary[], sort: 'default' | 'asc' | 'desc') {
@@ -276,7 +278,8 @@ export function NodeEditor({
                     id={`${id}-panel`}
                     aria-labelledby={`${id}-tab-clash`}
                   >
-                    <textarea
+                    <Textarea
+                      className={styles.clashInput}
                       aria-label="订阅链接或节点链接"
                       placeholder="粘贴订阅链接或节点链接（支持 SS / VMess / VLESS / Trojan 等）"
                       value={links}
@@ -290,7 +293,7 @@ export function NodeEditor({
                       className={styles.importButton}
                       disabled={busy}
                     >
-                      <Download size={22} />
+                      <Download size={20} />
                       {importing.isPending ? '导入中' : '导入'}
                     </Button>
                   </div>
@@ -317,7 +320,7 @@ export function NodeEditor({
                           className={styles.importButton}
                           disabled={busy}
                         >
-                          <Download size={22} />
+                          <Download size={20} />
                           {importing.isPending ? '导入中' : '导入'}
                         </Button>
                       }
@@ -335,9 +338,9 @@ export function NodeEditor({
               已添加节点 · {data?.nodes.length ?? 0}
             </h2>
             <div className={styles.listActions}>
-              <button
-                type="button"
-                className={styles.iconButton}
+              <Button
+                variant="secondary"
+                size="icon-sm"
                 disabled={testing.isPending || !data?.nodes.length}
                 aria-label={`排序：${sort === 'default' ? '导入顺序' : sort === 'asc' ? '延迟从低到高' : '延迟从高到低'}`}
                 title={`当前${sort === 'default' ? '导入顺序，切换为延迟升序' : sort === 'asc' ? '延迟升序，切换为降序' : '延迟降序，切换为导入顺序'}`}
@@ -352,25 +355,25 @@ export function NodeEditor({
                 }
               >
                 {sort === 'desc' ? (
-                  <ArrowUpNarrowWide size={21} />
+                  <ArrowUpNarrowWide size={19} />
                 ) : (
-                  <ArrowDownWideNarrow size={21} />
+                  <ArrowDownWideNarrow size={19} />
                 )}
-              </button>
+              </Button>
               {!migration && (
-                <button
-                  type="button"
-                  className={styles.iconButton}
+                <Button
+                  variant="secondary"
+                  size="icon-sm"
                   disabled={busy || !data?.nodes.length}
                   aria-label="清空所有节点"
                   title="清空所有节点"
                   onClick={() => setRemoveId('*all*')}
                 >
-                  <Trash2 size={21} />
-                </button>
+                  <Trash2 size={19} />
+                </Button>
               )}
               <Button
-                className={styles.testButton}
+                size="sm"
                 disabled={
                   busy ||
                   !data?.nodes.some((node) => !migration || sameCountry(node))
@@ -381,9 +384,9 @@ export function NodeEditor({
                 aria-label="测速"
               >
                 {testing.isPending ? (
-                  <LoaderCircle size={21} />
+                  <LoaderCircle size={18} />
                 ) : (
-                  <Gauge size={21} />
+                  <Gauge size={18} />
                 )}
                 {testing.isPending
                   ? `测速中 ${nodeTestProgress(data?.nodes ?? [], testing.variables)}`
@@ -545,17 +548,17 @@ export function NodeEditor({
                 <Wifi aria-hidden="true" />
                 当前节点
               </h2>
-              <span
-                className={
+              <Badge
+                tone={
                   availability.selectable
-                    ? styles.connected
+                    ? 'success'
                     : selected?.status === 'failed'
-                      ? styles.failed
-                      : styles.latency
+                      ? 'danger'
+                      : 'neutral'
                 }
               >
                 {availability.selectable ? '出口已确认' : availability.label}
-              </span>
+              </Badge>
             </div>
             <dl>
               <div>
@@ -637,6 +640,7 @@ export function NodeEditor({
           </p>
           <div>
             <Button
+              size="sm"
               autoFocus
               disabled={removal.isPending}
               onClick={() => setRemoveId(null)}
@@ -645,6 +649,7 @@ export function NodeEditor({
             </Button>
             <Button
               variant="primary"
+              size="sm"
               disabled={removal.isPending}
               onClick={() => {
                 removal.mutate(removeId);

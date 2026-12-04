@@ -40,7 +40,7 @@ ol.steps {
 
 .spinner {
   color: var(--brand-strong);
-  animation: spin 1s linear infinite;
+  animation: codeseam-spin 1s linear infinite;
 }
 
 .done {
@@ -74,16 +74,4 @@ ol.steps {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
 }

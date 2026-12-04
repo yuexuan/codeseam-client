@@ -273,7 +273,7 @@ export function BrowserPage({
               <Monitor size={26} />
               浏览器参数
             </h2>
-            <Button variant="quiet" disabled={busy} onClick={retry}>
+            <Button variant="secondary" disabled={busy} onClick={retry}>
               <RefreshCw size={17} />
               {busy ? '准备中…' : blocked ? '重试' : '重新检测'}
             </Button>
@@ -329,6 +329,7 @@ export function BrowserPage({
         </p>
         <Button
           variant="primary"
+          size="lg"
           disabled={busy || (!ready && !blocked)}
           onClick={() => (blocked ? retry() : operation.mutate('continue'))}
         >

@@ -1,5 +1,5 @@
 import { runtimeSummary } from './summaryModel';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import {
   CircleCheck,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { DropdownMenu } from '../../components/ui/DropdownMenu';
 import { WorkspacePanel } from '../../components/layout/WorkspacePanel';
 import { toast } from '../../components/ui/toast';
 import { formatTime } from '../../services/workbench';
@@ -50,11 +51,7 @@ export function RuntimeSummary({
   onReconfigure: () => void;
   onBusyChange: (busy: boolean) => void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [confirmStop, setConfirmStop] = useState(false);
-  const menuId = useId();
-  const menu = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
   const console = useMutation({
     mutationFn: () => service.openConsole(),
     onSuccess: () =>
@@ -91,18 +88,6 @@ export function RuntimeSummary({
     onBusyChange(operationPending);
     return () => onBusyChange(false);
   }, [operationPending, onBusyChange]);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    menu.current
-      ?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
-      ?.focus();
-    const dismiss = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener('pointerdown', dismiss);
-    return () => document.removeEventListener('pointerdown', dismiss);
-  }, [menuOpen]);
 
   const detect = () => {
     power.reset();
@@ -144,7 +129,7 @@ export function RuntimeSummary({
           <div className={styles.actions}>
             <Button
               variant="primary"
-              className={styles.primary}
+              className={styles.primaryAction}
               disabled={busy}
               onClick={() => {
                 power.reset();
@@ -171,120 +156,49 @@ export function RuntimeSummary({
               />
               {primary.label}
             </Button>
-            <div
-              ref={menu}
-              className={styles.menuAnchor}
-              onBlur={(event) => {
-                if (
-                  !event.currentTarget.contains(
-                    event.relatedTarget as Node | null,
-                  )
-                )
-                  setMenuOpen(false);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  setMenuOpen(false);
-                  trigger.current?.focus();
-                }
-                if (
-                  !menuOpen ||
-                  !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)
-                )
-                  return;
-                event.preventDefault();
-                const items = Array.from(
-                  menu.current?.querySelectorAll<HTMLButtonElement>(
-                    '[role="menuitem"]:not(:disabled)',
-                  ) ?? [],
-                );
-                const index = items.indexOf(
-                  document.activeElement as HTMLButtonElement,
-                );
-                const next =
-                  event.key === 'Home'
-                    ? 0
-                    : event.key === 'End'
-                      ? items.length - 1
-                      : (index +
-                          (event.key === 'ArrowUp' ? -1 : 1) +
-                          items.length) %
-                        items.length;
-                items[next]?.focus();
-              }}
-            >
-              <Button
-                ref={trigger}
-                className={styles.more}
-                aria-label="更多运行环境操作"
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                aria-controls={menuOpen ? menuId : undefined}
-                disabled={checking || operationPending}
-                onClick={() => setMenuOpen(!menuOpen)}
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    setMenuOpen(true);
-                  }
-                }}
-              >
-                <MoreHorizontal size={22} aria-hidden="true" />
-              </Button>
-              {menuOpen && (
-                <div
-                  id={menuId}
-                  role="menu"
-                  aria-label="运行环境操作"
-                  className={styles.menu}
+            <DropdownMenu
+              label="运行环境操作"
+              menuClassName={styles.menu}
+              items={[
+                {
+                  id: 'detect',
+                  label: '重新检测',
+                  icon: <RefreshCw size={17} aria-hidden="true" />,
+                  onSelect: detect,
+                },
+                {
+                  id: 'reconfigure',
+                  label: '重新配置运行环境',
+                  icon: <Settings2 size={17} aria-hidden="true" />,
+                  disabled: transitional,
+                  onSelect: onReconfigure,
+                },
+                ...(virtual && ['Running', 'Paused'].includes(state)
+                  ? [
+                      { kind: 'separator' as const, id: 'power-separator' },
+                      {
+                        id: 'stop',
+                        label: '停止虚拟机',
+                        icon: <Square size={17} aria-hidden="true" />,
+                        tone: 'danger' as const,
+                        disabled: !!error,
+                        onSelect: () => setConfirmStop(true),
+                      },
+                    ]
+                  : []),
+              ]}
+              renderTrigger={(triggerProps) => (
+                <Button
+                  {...triggerProps}
+                  variant="secondary"
+                  size="icon"
+                  aria-label="更多运行环境操作"
+                  disabled={checking || operationPending}
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      trigger.current?.focus();
-                      detect();
-                    }}
-                  >
-                    <RefreshCw size={17} />
-                    重新检测
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={transitional}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      trigger.current?.focus();
-                      onReconfigure();
-                    }}
-                  >
-                    <Settings2 size={17} />
-                    重新配置运行环境
-                  </button>
-                  {virtual && ['Running', 'Paused'].includes(state) && (
-                    <>
-                      <div role="separator" className={styles.separator} />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className={styles.stop}
-                        disabled={!!error}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          trigger.current?.focus();
-                          setConfirmStop(true);
-                        }}
-                      >
-                        <Square size={17} />
-                        停止虚拟机
-                      </button>
-                    </>
-                  )}
-                </div>
+                  <MoreHorizontal size={22} aria-hidden="true" />
+                </Button>
               )}
-            </div>
+            />
           </div>
         </div>
         {(issue || (error && data)) && (

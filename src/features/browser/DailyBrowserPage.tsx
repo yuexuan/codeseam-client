@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { WorkspaceHeader } from '../../components/layout/WorkspaceHeader';
 import { WorkspacePanel } from '../../components/layout/WorkspacePanel';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { StatusLabel } from '../../components/business/StatusLabel';
 import { DetailDialog } from '../../components/ui/DetailDialog';
@@ -255,14 +256,15 @@ export function DailyBrowserPage({
           <span>{at ? formatTime(at) : '尚未验证'}</span>
         </div>
         <Button
-          variant="icon"
+          variant="outline"
+          size="icon"
           className={styles.refresh}
           disabled={busy}
           onClick={refresh}
           aria-label="重新检测专用浏览器"
           title="重新检测专用浏览器"
         >
-          <RefreshCw />
+          <RefreshCw size={18} />
         </Button>
       </WorkspacePanel>
       <div className={styles.columns}>
@@ -277,6 +279,8 @@ export function DailyBrowserPage({
               专用 Profile
             </PanelTitle>
             <Button
+              variant="outline"
+              size="sm"
               disabled={busy}
               onClick={() => {
                 operation.reset();
@@ -381,7 +385,11 @@ export function DailyBrowserPage({
                 <ExternalLink size={20} />
                 打开 Claude
               </Button>
-              <Button disabled={busy || !ready} onClick={() => run('verify')}>
+              <Button
+                variant="outline"
+                disabled={busy || !ready}
+                onClick={() => run('verify')}
+              >
                 <ShieldCheck size={21} />
                 {operation.isPending && operation.variables === 'verify'
                   ? '正在验证…'
@@ -479,7 +487,9 @@ export function DailyBrowserPage({
                   <div key={title}>
                     <dt>{title}</dt>
                     <dd title={value ?? '待验证'}>{value ?? '待验证'}</dd>
-                    <span>{source}</span>
+                    <Badge size="sm" pill={false}>
+                      {source}
+                    </Badge>
                   </div>
                 ))}
               </dl>

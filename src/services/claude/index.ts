@@ -63,18 +63,6 @@ export function createClaudePreview(scenario: string): ClaudeService {
 }
 
 export const virtualClaude: ClaudeService = {
-  async run(action) {
-    await virtualOperation('ensure_ready');
-    if (action !== 'scan')
-      throw new Error('Guest Claude 配置清理尚未接通，请跳过此步骤。');
-    return {
-      items: [],
-      codeInstalled: false,
-      desktopInstalled: false,
-      canRestore: false,
-      warnings: [
-        '已连接虚拟机。Guest 内 Claude 配置扫描与清理尚未接通，请跳过此步骤；当前未扫描或清理宿主机配置。',
-      ],
-    };
-  },
+  run: (action, ids = []) =>
+    virtualOperation<CleanupReport>('claude_cleanup', { action, ids }),
 };

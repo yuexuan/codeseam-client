@@ -21,6 +21,7 @@ import {
 import { WorkspaceHeader } from '../../components/layout/WorkspaceHeader';
 import { SettingGroup, SettingRow } from '../../components/layout/SettingGroup';
 import { Switch } from '../../components/ui/Switch';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import styles from './SettingsPage.module.css';
 
@@ -122,10 +123,10 @@ export function SettingsPage({
                 description="查看守护状态，选择哪些日常信息需要提醒。"
                 onClick={() => setSection('notifications')}
               >
-                <span className={styles.pending}>
-                  <CircleAlert size={17} />
+                <Badge tone="warning">
+                  <CircleAlert size={14} aria-hidden="true" />
                   {guardianTitle}
-                </span>
+                </Badge>
               </SettingRow>
             </SettingGroup>
             <SettingGroup title="备份与恢复" icon={Archive}>
@@ -181,7 +182,9 @@ export function SettingsPage({
                 title="实际启动状态"
                 description="当前用户的 Windows 登录启动项。"
               >
-                {preferences.data?.registered ? '已注册' : '未注册'}
+                <Badge tone={preferences.data?.registered ? 'success' : 'neutral'}>
+                  {preferences.data?.registered ? '已注册' : '未注册'}
+                </Badge>
               </SettingRow>
               <SettingRow title="最近一次环境检测">{lastChecked}</SettingRow>
             </SettingGroup>
@@ -216,10 +219,10 @@ export function SettingsPage({
                 title="Guardian"
                 description="后台持续复验 Runtime、受管网络及 Claude 进程；窗口隐藏时继续运行。"
               >
-                <span className={styles.pending}>
-                  <CircleAlert size={17} />
+                <Badge tone="warning">
+                  <CircleAlert size={14} aria-hidden="true" />
                   {guardianTitle}
-                </span>
+                </Badge>
               </SettingRow>
               <SettingRow
                 title="当前监控范围"
@@ -260,8 +263,10 @@ export function SettingsPage({
                 title="重要异常提醒"
                 description="L2 / L3 事件始终保留待处理状态，不提供完全静默选项。"
               >
-                <LockKeyhole size={17} />
-                始终提醒
+                <Badge tone="brand">
+                  <LockKeyhole size={14} aria-hidden="true" />
+                  始终提醒
+                </Badge>
               </SettingRow>
             </SettingGroup>
             <p className={styles.note}>
@@ -277,13 +282,13 @@ export function SettingsPage({
                 title="变更前保护"
                 description="在修改 CodeSeam 管理的配置前创建并校验快照。"
               >
-                待接通
+                <Badge>即将支持</Badge>
               </SettingRow>
               <SettingRow
                 title="备份列表"
                 description="尚未读取本机备份；接通后展示创建时间、范围与可恢复状态。"
               >
-                待读取
+                <Badge>待读取</Badge>
               </SettingRow>
             </SettingGroup>
             <SettingGroup title="导出加密备份" icon={Download}>
@@ -317,9 +322,7 @@ export function SettingsPage({
                 title="登录状态与个人文件不在此范围"
                 description="不包含 Cookie、登录会话、项目源码、浏览器完整数据或虚拟机磁盘。"
               >
-                <Button disabled title="加密备份尚未接通">
-                  导出备份
-                </Button>
+                <Badge title="加密备份导出尚未接通">即将支持</Badge>
               </SettingRow>
             </SettingGroup>
             <SettingGroup title="从备份恢复" icon={Upload}>
@@ -327,9 +330,7 @@ export function SettingsPage({
                 title="选择备份文件"
                 description="校验文件后预览恢复范围；恢复前创建快照并检查本机冲突。"
               >
-                <Button disabled title="备份恢复尚未接通">
-                  选择文件
-                </Button>
+                <Badge title="备份恢复尚未接通">即将支持</Badge>
               </SettingRow>
               <p className={styles.note}>
                 恢复后需重新检测并确认环境，历史基线不会直接生效。
@@ -351,9 +352,7 @@ export function SettingsPage({
                 title="检查可用更新"
                 description="有更新时展示版本、发布日期和变更说明。"
               >
-                <Button disabled title="更新服务尚未接通">
-                  检查更新
-                </Button>
+                <Badge title="更新服务尚未接通">即将支持</Badge>
               </SettingRow>
             </SettingGroup>
             <SettingGroup title="安装与数据保留" icon={ShieldCheck}>
@@ -396,23 +395,19 @@ export function SettingsPage({
                 title="导出诊断报告"
                 description="默认脱敏，不包含密码、登录凭据、对话内容或项目源码。"
               >
-                <Button disabled title="诊断导出尚未接通">
-                  导出报告
-                </Button>
+                <Badge title="诊断导出尚未接通">即将支持</Badge>
               </SettingRow>
               <SettingRow
                 title="本地运行日志"
                 description="普通日志与结构化事件分开保留。"
               >
-                <Button disabled title="日志目录入口尚未接通">
-                  打开日志目录
-                </Button>
+                <Badge title="日志目录入口尚未接通">即将支持</Badge>
               </SettingRow>
               <SettingRow
                 title="产品文档与支持"
                 description="文档和支持入口将在发布时提供。"
               >
-                待提供
+                <Badge>发布时提供</Badge>
               </SettingRow>
             </SettingGroup>
           </>

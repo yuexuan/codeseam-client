@@ -171,6 +171,7 @@ export function WorkspaceStartup({
             <div className={styles.actions}>
               {stage === 'connection' && (
                 <Button
+                  size="sm"
                   onClick={() => {
                     if (editor.isPending)
                       void Promise.resolve(focusEditor()).catch(toast.error);
@@ -182,6 +183,7 @@ export function WorkspaceStartup({
               )}
               {stage === 'runtime' && virtual && (
                 <Button
+                  size="sm"
                   disabled={console.isPending}
                   onClick={() => console.mutate()}
                 >
@@ -190,6 +192,7 @@ export function WorkspaceStartup({
               )}
               <Button
                 variant="primary"
+                size="sm"
                 disabled={console.isPending || editor.isPending}
                 onClick={retry}
               >

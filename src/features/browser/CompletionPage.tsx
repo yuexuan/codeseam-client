@@ -19,6 +19,7 @@ import {
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Surface } from '../../components/ui/Surface';
 import { CheckRow } from '../../components/business/CheckRow';
+import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { BackButton } from '../../components/layout/BackButton';
 import { WizardActions } from '../../components/layout/WizardActions';
@@ -35,7 +36,8 @@ import type { ClaudeService } from '../../services/claude';
 import styles from './CompletionPage.module.css';
 
 function cleanupSummary(data: CleanupReport | undefined, failed: boolean) {
-  if (!data) return failed ? '无法读取清理结果，请重试' : '正在读取清理结果';
+  if (failed) return '无法读取清理结果，请重试';
+  if (!data) return '正在读取清理结果';
   if (data.warnings.length) return '部分配置无法读取，原状保留';
   return data.items.length
     ? `仍有 ${data.items.length} 项旧配置，已保留`
@@ -68,7 +70,8 @@ export function CompletionPage({
   const [region, setRegion] = useState(initialRegion);
   const p = result.profile;
   const cleanup = useQuery({
-    queryKey: ['completion-cleanup'],
+    queryKey: ['claude', virtualRuntime],
+    staleTime: 0,
     queryFn: () => cleanupService.run('scan'),
   });
   const finish = useMutation({
@@ -116,7 +119,7 @@ export function CompletionPage({
       title: 'Claude 配置',
       value: cleanupSummary(cleanup.data, cleanup.isError),
       status: 'unknown' as const,
-      label: cleanup.data ? '已记录' : '待读取',
+      label: cleanup.isError ? '读取失败' : cleanup.data ? '已记录' : '待读取',
     },
     {
       icon: PanelsTopLeft,
@@ -152,7 +155,7 @@ export function CompletionPage({
               <Globe />
               环境基线摘要
             </h2>
-            <span>候选基线 · 待确认</span>
+            <Badge tone="brand">候选基线 · 待确认</Badge>
           </div>
           <p className={styles.description}>
             以下信息来自本次初始化检测，请核对关键配置。
@@ -236,6 +239,7 @@ export function CompletionPage({
                   <small>{note}</small>
                 </div>
                 <Button
+                  size="sm"
                   disabled={
                     reconfiguration || finish.isPending || open.isPending
                   }
@@ -267,6 +271,7 @@ export function CompletionPage({
         </p>
         <Button
           variant="primary"
+          size="lg"
           disabled={finish.isPending || open.isPending || !browserReady(p)}
           onClick={() => finish.mutate()}
         >

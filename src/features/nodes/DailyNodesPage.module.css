@@ -69,18 +69,8 @@
   padding-left: var(--space-4);
 }
 .page button svg {
-  width: 1.5rem;
-  height: 1.5rem;
-}
-.page .primary {
-  min-width: 7.9rem;
-  padding: 0.55rem 1.2rem;
-  font-size: 1.23rem;
-  color: var(--on-primary);
-  white-space: nowrap;
-}
-.page .primary:hover:enabled {
-  background: var(--brand-strong);
+  width: 1.35rem;
+  height: 1.35rem;
 }
 .addPanel {
   display: grid;
@@ -105,23 +95,12 @@
   color: var(--muted);
   pointer-events: none;
 }
-.form textarea {
-  width: 100%;
-  min-width: 0;
-  height: 3rem;
-  padding: 0.52rem var(--space-3) 0.52rem 3.2rem;
-  line-height: 1.5;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--text);
-  background: var(--surface);
-  font-family: inherit;
+.linkInput {
+  height: var(--control-height-md);
+  padding-left: 3.2rem;
   font-size: var(--font-base);
   resize: none;
   overflow-y: auto;
-}
-.form textarea::placeholder {
-  color: var(--muted);
 }
 .listPanel {
   flex: 1;
@@ -205,7 +184,7 @@
   background: var(--surface-solid);
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: var(--z-sticky);
   height: 3.05rem;
 }
 .table thead th:first-child {
@@ -262,16 +241,9 @@
 .table th:last-child {
   text-align: center;
 }
-.rowActions button {
-  width: 2.4rem;
-  height: 2.4rem;
-  padding: 0;
-  color: var(--secondary);
-  box-shadow: none;
-}
 .rowActions button svg {
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.2rem;
+  height: 1.2rem;
 }
 .mismatch {
   color: var(--muted);
@@ -295,12 +267,7 @@
   margin-left: 1rem;
 }
 .spinning {
-  animation: spin 1s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
+  animation: codeseam-spin 1s linear infinite;
 }
 @media (width <= 1250px) {
   .kernel {

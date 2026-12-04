@@ -362,6 +362,7 @@ export function VirtualPage({
                 <Button onClick={() => remindRestart()}>稍后重启</Button>
                 <Button
                   variant="primary"
+                  size="lg"
                   onClick={() => action.mutate('restart')}
                   disabled={busy}
                 >
@@ -387,6 +388,7 @@ export function VirtualPage({
               <div className={styles.actions}>
                 <Button
                   variant="primary"
+                  size="lg"
                   disabled={busy || !r?.hardware || !r?.windows}
                   onClick={() => action.mutate('enable')}
                 >
@@ -597,6 +599,7 @@ export function VirtualPage({
         </p>
         <Button
           variant="primary"
+          size="lg"
           disabled={
             preparing ||
             (phase === 'guest' &&

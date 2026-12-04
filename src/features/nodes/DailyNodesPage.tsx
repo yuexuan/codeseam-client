@@ -27,6 +27,7 @@ import { WorkspaceHeader } from '../../components/layout/WorkspaceHeader';
 import { WorkspacePanel } from '../../components/layout/WorkspacePanel';
 import { Button } from '../../components/ui/Button';
 import { Radio } from '../../components/ui/Radio';
+import { Textarea } from '../../components/ui/Textarea';
 import { DetailDialog } from '../../components/ui/DetailDialog';
 import type { NodeSummary } from '../../bindings/commands';
 import { checkKernelRelease, type NodesService } from '../../services/nodes';
@@ -272,7 +273,6 @@ export function DailyNodesPage({
           </Button>
           <Button
             variant="primary"
-            className={styles.primary}
             disabled={busy || !hasUpdate}
             onClick={() => setDialog({ kind: 'upgrade' })}
           >
@@ -314,9 +314,10 @@ export function DailyNodesPage({
             <div className={styles.importLine}>
               <div className={styles.linkField}>
                 <Link2 />
-                <textarea
+                <Textarea
                   ref={input}
                   rows={1}
+                  className={styles.linkInput}
                   aria-label="订阅链接或节点链接"
                   placeholder="粘贴订阅链接或节点链接"
                   value={links}
@@ -328,7 +329,6 @@ export function DailyNodesPage({
               <Button
                 variant="primary"
                 type="submit"
-                className={styles.primary}
                 disabled={busy || !links.trim()}
               >
                 {importing.isPending ? (
@@ -353,7 +353,6 @@ export function DailyNodesPage({
                 <Button
                   variant="primary"
                   type="submit"
-                  className={styles.primary}
                   disabled={busy}
                 >
                   <LogIn />
@@ -497,7 +496,7 @@ export function DailyNodesPage({
                       <div className={styles.rowActions}>
                         <Button
                           variant="outline"
-                          size="icon"
+                          size="icon-sm"
                           aria-label={`测速 ${node.name}`}
                           title={`测速 ${node.name}`}
                           disabled={busy}
@@ -506,7 +505,8 @@ export function DailyNodesPage({
                           <Gauge />
                         </Button>
                         <Button
-                          variant="icon"
+                          variant="secondary"
+                          size="icon-sm"
                           aria-label={`删除 ${node.name}`}
                           title={
                             isCurrent
@@ -574,7 +574,6 @@ export function DailyNodesPage({
               {switchAdvice && <p role="status">{switchAdvice}</p>}
               <Button
                 variant="primary"
-                className={styles.primary}
                 disabled={switching.isPending || removal.isPending}
                 onClick={() =>
                   dialog.kind === 'switch'

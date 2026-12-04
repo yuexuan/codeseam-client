@@ -22,12 +22,6 @@
   font-weight: 600;
   color: var(--secondary);
 }
-.pending {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--warning);
-}
 .note {
   color: var(--muted);
   font-size: 0.92rem;

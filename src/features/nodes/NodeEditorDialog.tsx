@@ -58,14 +58,16 @@ export function NodeEditorDialog({
             添加或切换节点，测试通过后应用到当前环境。应用时将关闭专用浏览器，保留登录数据。
           </p>
         </div>
-        <button
+        <Button
+          variant="ghost"
+          size="icon-sm"
           autoFocus
           aria-label="关闭节点编辑"
           disabled={locked}
           onClick={close}
         >
-          <X size={22} />
-        </button>
+          <X size={20} />
+        </Button>
       </header>
       <div className={styles.editor} inert={application.isPending}>
         <NodeEditor
@@ -83,11 +85,12 @@ export function NodeEditorDialog({
               : editor.reason}
         </div>
         <div className={styles.actions}>
-          <Button disabled={locked} onClick={close}>
+          <Button size="sm" disabled={locked} onClick={close}>
             返回启动页
           </Button>
           <Button
             variant="primary"
+            size="sm"
             disabled={locked || !editor.ready}
             onClick={() => application.mutate()}
           >

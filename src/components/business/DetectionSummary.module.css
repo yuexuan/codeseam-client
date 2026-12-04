@@ -18,7 +18,7 @@
   box-shadow: var(--shadow);
 }
 .summaryIcon.failed {
-  background: var(--danger);
+  background: var(--danger-fill);
 }
 .summaryText {
   border-left: 1px solid var(--line-strong);

@@ -1,3 +1,4 @@
+import { setupLabels } from '../../core/setupSteps';
 import { toast } from '../ui/toast';
 import { WindowActions } from './WindowActions';
 import { WizardFooterContext } from './WizardActions';
@@ -6,21 +7,13 @@ import { Check } from 'lucide-react';
 import type { WindowControls } from '../../core/platform/window';
 import logo from '../../assets/codeseam-logo.svg';
 import styles from './WindowShell.module.css';
-const setupSteps = [
-  '环境预检',
-  '节点与代理',
-  'Claude 应用',
-  '运行环境',
-  '浏览器',
-  '确认完成',
-];
 export function WindowShell({
   children,
   footer,
   window,
   preview,
   step = 0,
-  steps = setupSteps,
+  steps = setupLabels,
   stepsLabel = '初始化步骤',
   virtualRuntime = false,
   contentClassName = '',
@@ -36,7 +29,7 @@ export function WindowShell({
   contentClassName?: string;
 }) {
   const visibleStep = step;
-  const setup = steps === setupSteps;
+  const setup = steps === setupLabels;
   const [footerHost, setFooterHost] = useState<HTMLElement | null>(null);
   const act = (action: () => Promise<void>) => {
     void action().catch(toast.error);

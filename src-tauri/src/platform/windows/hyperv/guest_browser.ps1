@@ -99,6 +99,10 @@ try {
     if (!(Test-GuestDesktop $session)) { throw 'Windows 首次设置尚未完成或 CodeSeam 桌面未就绪，请先完成 Guest 首次设置。' }
     $node = $request.config.node
     if ($node.id -ne $record.node.id -or $node.exitIp -ne $record.node.exitIp) { throw '当前节点或出口与 Guest 绑定不一致，请先重新配置 Guest 网络。' }
+    if ($request.action -eq 'claude_cleanup') {
+        # GUEST_CLAUDE
+        return
+    }
     $target = $request.config.timezoneTarget
     try {
         if ($request.config.action -eq 'verify') {

@@ -1,19 +1,37 @@
-import type { ComponentProps } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 import styles from './Button.module.css';
-type Props = ComponentProps<'button'> & {
-  variant?: 'primary' | 'quiet' | 'icon' | 'back' | 'outline' | 'danger';
-  size?: 'default' | 'icon';
+
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'outline'
+  | 'ghost'
+  | 'danger';
+export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
+
+type Props = ComponentPropsWithRef<'button'> & {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
 };
+
+const sizeClass: Record<ButtonSize, string> = {
+  sm: styles.sm,
+  md: styles.md,
+  lg: styles.lg,
+  icon: styles.icon,
+  'icon-sm': styles.iconSm,
+};
+
 export function Button({
-  variant = 'quiet',
-  size = 'default',
+  variant = 'secondary',
+  size = 'md',
   className = '',
   ...props
 }: Props) {
   return (
     <button
       type="button"
-      className={`${styles.button} ${styles[variant]} ${size === 'icon' ? styles.icon : ''} ${className}`}
+      className={`${styles.button} ${styles[variant]} ${sizeClass[size]} ${className}`.trim()}
       {...props}
     />
   );
