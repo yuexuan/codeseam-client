@@ -6,6 +6,9 @@ body {
   color: var(--text);
   background: var(--app-background);
 }
+header[data-tauri-drag-region] {
+  anchor-name: --toast-top-edge;
+}
 #root::after {
   content: '';
   position: fixed;

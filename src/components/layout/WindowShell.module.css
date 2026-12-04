@@ -28,6 +28,7 @@
   pointer-events: none;
 }
 .steps {
+  anchor-name: --toast-top-edge;
   padding: var(--space-4) var(--step-gutter) var(--space-5);
 }
 .nodesShell .steps {

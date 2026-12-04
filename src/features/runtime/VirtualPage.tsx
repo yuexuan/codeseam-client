@@ -51,6 +51,7 @@ function GuestTaskStatus({
   installing: boolean;
 }) {
   if (status === 'satisfied') return <Check />;
+  if (status === 'deferred') return '暂缓';
   if (status === 'running' || installing)
     return <LoaderCircle className={styles.spin} />;
   return status === 'failed' ? '失败' : '待检测';
@@ -74,13 +75,14 @@ export function VirtualPage({
     network: '',
   });
   const [phase, setPhase] = useState(demo === 'guest' ? 'guest' : 'entry');
-  const [initializationError, setInitializationError] = useState('');
   const [installStep, setInstallStep] = useState('');
   const remindRestart = () =>
     toast.info('进度已保留，请保存工作后重启 Windows。');
   const [demoReboot, setDemoReboot] = useState(false);
   const resource = useQuery({
     queryKey: ['virtual-resources'],
+    gcTime: 0,
+    refetchOnMount: 'always',
     retry: false,
     queryFn: async () => {
       const r: VMResources = preview
@@ -105,7 +107,7 @@ export function VirtualPage({
       : resource.data;
   const initialized = useRef(false);
   useEffect(() => {
-    if (!r || initialized.current) return;
+    if (!r || !resource.isFetchedAfterMount || initialized.current) return;
     initialized.current = true;
     setConfig(
       (c) =>
@@ -117,34 +119,33 @@ export function VirtualPage({
         },
     );
     if (r.checkpoint?.phase === 'guest') setPhase('guest');
-  }, [r]);
+  }, [r, resource.isFetchedAfterMount]);
+  const initialization = useRef(false);
   const guest = useQuery({
     queryKey: ['virtual-guest'],
+    gcTime: 0,
+    staleTime: 0,
+    refetchOnMount: 'always',
     enabled: phase === 'guest',
     meta: { polling: true },
-    refetchInterval: preview ? false : 5000,
-    queryFn: async (): Promise<GuestStatus> =>
-      preview
-        ? {
-            name: config.name,
-            state: 'Running',
-            ready: false,
-            detail: '开发演示：等待 Windows 首次安装及 Guest 接入。',
-          }
-        : virtualOperation('status'),
+    refetchInterval: () => (!preview && initialization.current ? 5000 : false),
+    queryFn: async (): Promise<GuestStatus> => {
+      if (preview)
+        return {
+          name: config.name,
+          state: 'Running',
+          ready: false,
+          detail: '开发演示：等待 Windows 首次安装及 Guest 接入。',
+        };
+      if (!initialization.current) {
+        await virtualOperation('initialize');
+        initialization.current = true;
+      }
+      return virtualOperation('status');
+    },
   });
-  const initialization = useRef(false);
-  useEffect(() => {
-    if (phase !== 'guest' || preview || initialization.current) return;
-    initialization.current = true;
-    void virtualOperation('initialize')
-      .then(() => guest.refetch())
-      .catch((error: unknown) => {
-        toast.error(error);
-        setInitializationError(String(error));
-        void guest.refetch();
-      });
-  }, [phase, guest.refetch]);
+  const guestStatus =
+    guest.isFetchedAfterMount && !guest.isError ? guest.data : undefined;
   const image = useQuery({
     queryKey: ['virtual-image-progress'],
     enabled: !preview && installStep === 'download',
@@ -157,8 +158,7 @@ export function VirtualPage({
     onError: () => setInstallStep('failed'),
     mutationFn: async (kind: string) => {
       if (kind === 'retry') {
-        setInitializationError('');
-        await virtualOperation('initialize');
+        initialization.current = false;
         await guest.refetch();
         return;
       }
@@ -229,31 +229,27 @@ export function VirtualPage({
         : '磁盘至少 40 GB，宿主机保留 10 GB',
     network: config.network ? '' : '请先在 Hyper-V 配置内部虚拟交换机',
   };
-  const busy = action.isPending || resource.isFetching;
+  const busy =
+    action.isPending ||
+    resource.isFetching ||
+    (phase === 'guest' && !guest.isFetchedAfterMount);
   const preparing = phase !== 'guest' && phase !== 'installing' && !r?.ready;
-  const guestFailed = !!(
-    initializationError ||
-    guest.data?.error ||
-    guest.isError
-  );
+  const guestFailed = !!(guestStatus?.error || guest.isError);
   useEffect(() => {
     onBusyChange?.(
-      busy || (phase === 'guest' && !guestFailed && !guest.data?.ready),
+      busy || (phase === 'guest' && !guestFailed && !guestStatus?.ready),
     );
     return () => onBusyChange?.(false);
-  }, [busy, phase, guestFailed, guest.data?.ready, onBusyChange]);
+  }, [busy, phase, guestFailed, guestStatus?.ready, onBusyChange]);
   const statusError =
-    initializationError ||
-    guest.data?.error ||
-    guest.error?.message ||
-    action.error?.message;
+    guestStatus?.error || guest.error?.message || action.error?.message;
   const statusText =
     statusError ||
     (phase === 'installing'
       ? installStep === 'download'
         ? `正在准备安装镜像 · ${((image.data?.received ?? 0) / 1048576).toFixed(1)} MB${image.data?.total ? ` / ${(image.data.total / 1048576).toFixed(1)} MB` : ''}`
         : '正在创建并启动虚拟机…'
-      : guest.data?.detail || '正在连接 Guest…');
+      : guestStatus?.detail || '正在按当前所选节点准备 Guest…');
   const title = preparing
     ? '准备虚拟化环境'
     : phase === 'guest' || phase === 'installing'
@@ -267,7 +263,7 @@ export function VirtualPage({
       : '当前需要准备 Windows 虚拟化组件';
   }
   function installProgress() {
-    if (phase !== 'installing') return `${guest.data?.progress ?? 0}%`;
+    if (phase !== 'installing') return `${guestStatus?.progress ?? 0}%`;
     if (action.isError) return '初始化失败，可重试';
     return installStep === 'download' ? '准备安装镜像…' : '正在创建虚拟机…';
   }
@@ -421,7 +417,7 @@ export function VirtualPage({
                 max={phase === 'guest' ? 8 : image.data?.total || undefined}
                 value={
                   phase === 'guest'
-                    ? ((guest.data?.progress ?? 0) / 100) * 8
+                    ? ((guestStatus?.progress ?? 0) / 100) * 8
                     : phase === 'installing' &&
                         installStep === 'download' &&
                         image.data?.total
@@ -436,17 +432,17 @@ export function VirtualPage({
                 <Icon />
                 <strong>{label}</strong>
                 <span>
-                  {guest.data?.tasks?.[index]?.detail ??
+                  {guestStatus?.tasks?.[index]?.detail ??
                     (index === 0
                       ? phase === 'installing'
                         ? '等待镜像准备与虚拟机创建'
-                        : (guest.data?.detail ?? '正在连接自动初始化任务…')
+                        : (guestStatus?.detail ?? '正在连接自动初始化任务…')
                       : '等待前序任务完成')}
                 </span>
                 <span>
                   {
                     <GuestTaskStatus
-                      status={guest.data?.tasks?.[index]?.status}
+                      status={guestStatus?.tasks?.[index]?.status}
                       installing={
                         index === 0 && phase === 'installing' && !action.isError
                       }
@@ -463,25 +459,27 @@ export function VirtualPage({
             </h2>
             {[
               ['运行方式', 'Virtual · Hyper-V'],
-              ['虚拟机', guest.data?.name || config.name],
+              ['虚拟机', guestStatus?.name || config.name],
               [
                 'VM 状态',
                 phase === 'installing'
                   ? '准备中'
-                  : (guest.data?.state ?? '读取中'),
+                  : (guestStatus?.state ?? '读取中'),
               ],
-              ['已选节点', guest.data?.nodeName ?? '沿用第二步已选节点'],
-              ['Guest 时区', guest.data?.timezone || '待设置'],
-              ['Guest 语言', guest.data?.language || '待设置'],
+              ['已选节点', guestStatus?.nodeName ?? '沿用第二步已选节点'],
+              ['Guest 时区', guestStatus?.timezone || '待设置'],
+              ['Guest 语言', guestStatus?.language || '待设置'],
               [
                 'Guest DNS',
-                guest.data?.tasks?.[5]?.status === 'satisfied'
+                guestStatus?.tasks?.[5]?.status === 'satisfied'
                   ? '受管加密 DNS · 已验证'
-                  : '实际路径待验证',
+                  : guestStatus?.tasks?.[5]?.status === 'deferred'
+                    ? '暂缓，准备浏览器时重试'
+                    : '实际路径待验证',
               ],
               [
                 'Guest IPv6 / UDP',
-                guest.data?.tasks?.[6]?.status === 'satisfied'
+                guestStatus?.tasks?.[6]?.status === 'satisfied'
                   ? 'IPv6 关闭 / UDP 阻断 · 已验证'
                   : '实际路径待验证',
               ],
@@ -584,7 +582,9 @@ export function VirtualPage({
       )}
       <WizardActions>
         <BackButton
-          disabled={busy || (phase === 'guest' && !guestFailed)}
+          disabled={
+            busy || (phase === 'guest' && !guestFailed && !guestStatus?.ready)
+          }
           onClick={onBack}
         />
         <p className={styles.footer}>
@@ -601,9 +601,9 @@ export function VirtualPage({
             preparing ||
             (phase === 'guest' &&
               !guestFailed &&
-              (!guest.data?.ready || guest.data.desktopSetupVersion !== 3)) ||
+              (!guestStatus?.ready || guestStatus.desktopSetupVersion !== 3)) ||
             busy ||
-            Object.values(errors).some(Boolean)
+            (phase !== 'guest' && Object.values(errors).some(Boolean))
           }
           onClick={() =>
             action.mutate(

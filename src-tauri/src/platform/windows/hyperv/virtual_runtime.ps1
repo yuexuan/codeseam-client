@@ -17,7 +17,7 @@ if (!$admin) {
         $process = Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $wrapperPath + '"')) -PassThru
         # Start-Process -Wait 会等待全部后代（包括长期打开的 VMConnect）。
         # 此处只等待提权控制器完成，窗口的生命周期独立于本次操作。
-        $timeoutSeconds = if ($request.action -eq 'browser_prepare') { 840 } else { 540 }
+        $timeoutSeconds = if ($request.action -eq 'initialize') { 7500 } elseif ($request.action -eq 'browser_prepare') { 840 } else { 540 }
         if (!$process.WaitForExit($timeoutSeconds * 1000)) {
             if ($request.action -eq 'migration_backup') { $process.Kill(); $process.WaitForExit() }
             throw ('虚拟机控制操作在 ' + $timeoutSeconds + ' 秒内未完成，请复核实际状态后重试。')
@@ -72,6 +72,8 @@ function Read-Resources {
     if ($cpu.HypervisorPresent) { $hardware = $true }
     return @{ ready=$ready; reboot=$reboot; systemRebootPending=$systemRebootPending; enabled=($feature.InstallState -eq 1); hardware=$hardware; windows=$supportedWindows; cpu=[int]$cpu.NumberOfLogicalProcessors; memory=[math]::Floor($os.FreePhysicalMemory / 1MB); disk=[math]::Floor($drive.Free / 1GB); switches=@(if ($ready) { Get-VMSwitch | Where-Object SwitchType -eq Internal | Select-Object -ExpandProperty Name }); checkpoint=$checkpoint }
 }
+$initializeLock = $null
+$ownsInitializeLock = $false
 try {
     switch ($request.action) {
         'migration_backup' {
@@ -122,25 +124,48 @@ try {
             # GUEST_BROWSER
         }
         'initialize' {
+            $initializeLock = [Threading.Mutex]::new($false, 'Local\CodeSeam-Initialize')
+            try { $ownsInitializeLock = $initializeLock.WaitOne(30000) } catch [Threading.AbandonedMutexException] { $ownsInitializeLock = $true }
+            if (!$ownsInitializeLock) { throw '另一项 Guest 初始化请求仍在处理中，请稍后重试。' }
             $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
             if ($record.phase -ne 'guest') { throw '尚无已创建的候选虚拟机' }
-            if ($record.node.id -ne $request.config.node.id -or $record.node.exitIp -ne $request.config.node.exitIp) { throw '所选节点或出口已变化，请先重新配置 Guest 网络。' }
+            $node = $request.config.node
+            if (!$node.id -or !$node.exitIp) { throw '请选择节点并完成出口测试' }
             if (!$request.config.timezoneTarget.windowsId -or !$request.config.timezoneTarget.ianaId) { throw '所选出口目标时区未知，请重新测试节点。' }
-            $taskName = 'CodeSeam-Initialize-' + $record.vmId
-            $task = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-            if ($task -and $task.State -eq 'Running') {
-                @{ started=$true } | ConvertTo-Json -Compress
-                return
+            $changed = $record.node.id -ne $node.id -or $record.node.exitIp -ne $node.exitIp
+            $deadline = [DateTime]::UtcNow.AddHours(2)
+            # 部署时可能更换 VM ID，旧任务仍以原 ID 注册。
+            foreach ($id in @($record.vmId, $record.preservedVmId) | Where-Object { $_ }) {
+                $activeName = 'CodeSeam-Initialize-' + $id
+                while ((Get-ScheduledTask -TaskName $activeName -ErrorAction SilentlyContinue).State -in @('Running','Queued')) {
+                    if (!$changed) {
+                        @{ started=$true } | ConvertTo-Json -Compress
+                        return
+                    }
+                    # 等待部署在自己的绑定下结束，避免中断磁盘操作或覆盖其代理配置。
+                    if ([DateTime]::UtcNow -ge $deadline) { throw '上一次 Guest 初始化任务仍未结束，请检查其状态后重试。' }
+                    Start-Sleep -Seconds 2
+                }
             }
+            $record = Get-Content -LiteralPath $recordPath -Raw | ConvertFrom-Json
+            $taskName = 'CodeSeam-Initialize-' + $record.vmId
             $progressPath = Join-Path $root 'guest-progress.json'
-            if (Test-Path -LiteralPath $progressPath) {
+            if (!$changed -and (Test-Path -LiteralPath $progressPath)) {
                 $progress = Get-Content -LiteralPath $progressPath -Raw | ConvertFrom-Json
-                if ($progress.ready -and $progress.desktopSetupVersion -eq 3) {
+                if ($progress.ready -and $progress.desktopSetupVersion -eq 3 -and $progress.nodeId -eq $node.id -and $progress.exitIp -eq $node.exitIp) {
                     # 复用已就绪的 Guest 时，仍须校正并检查当前系统时区。
                     $request.action = 'ensure_ready'
                     # GUEST_BROWSER
                 }
             }
+            # 在发布新绑定之前撤销旧的完成证据；启动失败后也可安全重试。
+            foreach ($file in @($progressPath, (Join-Path $root 'candidate-baseline.json'))) {
+                if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -ErrorAction Stop }
+            }
+            $providerPath = Join-Path (Split-Path $root) 'virtual-node-v1.dpapi'
+            [IO.File]::WriteAllBytes("$providerPath.tmp", [Convert]::FromBase64String($request.config.encryptedProvider))
+            Move-Item -LiteralPath "$providerPath.tmp" -Destination $providerPath -Force
+            $record.node = $node
             $record | Add-Member -NotePropertyName timezoneTarget -NotePropertyValue $request.config.timezoneTarget -Force
             Save-Checkpoint $record
             $body = $MyInvocation.MyCommand.ScriptBlock.ToString()
@@ -174,4 +199,7 @@ try {
     }
 } catch {
     throw $_.Exception.Message
+} finally {
+    if ($ownsInitializeLock) { $initializeLock.ReleaseMutex() }
+    if ($initializeLock) { $initializeLock.Dispose() }
 }

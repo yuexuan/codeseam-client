@@ -116,6 +116,12 @@ try {
         Move-Item -LiteralPath ($failedProgressPath + '.tmp') -Destination $failedProgressPath -Force
         throw
     }
+    if ($request.action -eq 'browser_prepare' -and $progress.tasks -and $progress.tasks[5].status -eq 'deferred') {
+        if ($request.config.action -ne 'prepare') { throw 'Guest DNS 暂缓，请先重试浏览器准备以验证解析。' }
+        $dnsResult = Set-GuestVerifiedDns $session
+        if ($dnsResult.status -ne 'satisfied') { throw $dnsResult.detail }
+        $progress.tasks[5] = @{status=$dnsResult.status;detail=$dnsResult.detail}
+    }
     if ($request.config.action -ne 'verify') {
     $record | Add-Member -NotePropertyName timezoneTarget -NotePropertyValue $target -Force
     Save-Checkpoint $record

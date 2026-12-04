@@ -29,6 +29,9 @@ pub fn read() -> Result<NodeSnapshot, String> {
     })
 }
 pub(crate) fn virtual_node_config() -> Result<serde_json::Value, String> {
+    selected_virtual_node().map(|(_, config)| config)
+}
+pub(crate) fn selected_virtual_node() -> Result<(NodeSummary, serde_json::Value), String> {
     let _guard = store_lock()?;
     let store = load()?;
     let item = store
@@ -37,7 +40,7 @@ pub(crate) fn virtual_node_config() -> Result<serde_json::Value, String> {
         .find(|n| Some(&n.summary.id) == store.selected_id.as_ref())
         .ok_or("请先选择节点")?;
     item.summary.validate_exit()?;
-    Ok(native_config(item))
+    Ok((item.summary.clone(), native_config(item)))
 }
 pub(crate) fn with_selected<T>(
     expected: &NodeSummary,

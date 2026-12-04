@@ -1,12 +1,15 @@
 .viewport {
   position: fixed;
   z-index: 1000;
-  inset-inline-end: var(--space-5);
-  bottom: 5.5rem;
+  position-anchor: --toast-top-edge;
+  top: calc(var(--titlebar-height) + var(--space-2));
+  top: calc(anchor(bottom, var(--titlebar-height)) + var(--space-2));
+  inset-inline: var(--space-4);
+  margin-inline: auto;
   display: grid;
-  justify-items: end;
+  justify-items: center;
   gap: var(--space-2);
-  max-width: min(32rem, calc(100vw - 2.5rem));
+  max-width: 32rem;
   pointer-events: none;
 }
 .toast {
@@ -60,9 +63,4 @@
 }
 .toast[data-tone='error'] > svg {
   color: var(--danger);
-}
-@media (height <= 800px) {
-  .viewport {
-    bottom: 4.25rem;
-  }
 }

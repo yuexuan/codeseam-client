@@ -11,6 +11,7 @@ function Write-GuestProgress([int]$Index, [string]$Detail, [string]$Status = 'ru
     $script:vm = Get-VM -Id $record.vmId
     $script:tasks[$Index] = @{ status=$Status; detail=$Detail }
     $done = @($script:tasks | Where-Object status -eq 'satisfied').Count
+    if ($script:tasks[5].status -eq 'deferred') { $done++ }
     $data = @{ name=$record.name; nodeName=$record.node.name; nodeId=$record.node.id; exitIp=$record.node.exitIp; state=$script:vm.State.ToString(); ready=($done -eq 8); desktopSetupVersion=3; timezonePolicyVersion=1; timezoneTarget=$record.timezoneTarget; progress=[int]($done * 100 / 8); detail=$Detail; tasks=$script:tasks; error=$script:failure; timezone="$script:tz"; language="$script:language"; updatedAt=[DateTime]::UtcNow.ToString('o') }
     $data.startedAt = $script:startedAt
     $data.stepStartedAt = $script:stepStartedAt
@@ -223,6 +224,55 @@ function Sync-GuestTimezone($Session, $Target) {
     # 持久化或序列化此字符串前，移除远程调用附带的元数据。
     return [string]$result
 }
+function Set-GuestVerifiedDns($Session) {
+    Invoke-Command -Session $Session -ErrorAction Stop -ScriptBlock {
+        $ErrorActionPreference = 'Stop'
+        $managed = '198.18.0.2'
+        function Test-Resolution($Options) {
+            foreach ($tcp in @($false, $true)) {
+                for ($attempt = 1; $attempt -le 3; $attempt++) {
+                    try {
+                        $answers = @(Resolve-DnsName www.microsoft.com -Type A -DnsOnly -NoHostsFile -QuickTimeout -TcpOnly:$tcp @Options -ErrorAction Stop |
+                            Where-Object { $_.Type -eq 'A' -and $_.IPAddress })
+                        if (!$answers.Count) { throw 'Guest DNS 未返回 IPv4 地址' }
+                        break
+                    } catch {
+                        if ($attempt -eq 3) { throw }
+                        Start-Sleep -Seconds 2
+                    }
+                }
+            }
+        }
+        try { Test-Resolution @{Server=$managed} } catch {
+            return @{status='deferred';detail=('受管 DNS 暂缓，沿用现有网卡设置：' + $_.Exception.Message)}
+        }
+        $previous = @{}
+        try {
+            $adapters = @(Get-NetAdapter | Where-Object Status -eq Up)
+            if (!$adapters.Count) { throw 'Guest 没有已连接的网卡' }
+            foreach ($adapter in $adapters) {
+                $servers = @((Get-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4).ServerAddresses)
+                if ($servers.Count -eq 1 -and $servers[0] -eq $managed) { continue }
+                $key = 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $adapter.InterfaceGuid
+                $previous[$adapter.ifIndex] = (Get-ItemProperty -LiteralPath $key).NameServer
+                Get-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 |
+                    Set-DnsClientServerAddress -ServerAddresses $managed
+                $applied = @((Get-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4).ServerAddresses)
+                if ($applied.Count -ne 1 -or $applied[0] -ne $managed) { throw ('Guest 网卡 DNS 设置未生效：' + $adapter.Name) }
+            }
+            Test-Resolution @{}
+        } catch {
+            $reason = $_.Exception.Message
+            foreach ($index in $previous.Keys) {
+                $dns = Get-DnsClientServerAddress -InterfaceIndex $index -AddressFamily IPv4
+                if ($previous[$index]) { $dns | Set-DnsClientServerAddress -ServerAddresses ($previous[$index] -split '[,\s]+') }
+                else { $dns | Set-DnsClientServerAddress -ResetServerAddresses }
+            }
+            return @{status='deferred';detail=('受管 DNS 暂缓，沿用现有网卡设置：' + $reason)}
+        }
+        return @{status='satisfied';detail='Guest 受管 DNS 已配置，UDP / TCP 域名解析均通过'}
+    }
+}
 function Initialize-Guest {
     $script:startedAt = [DateTime]::UtcNow.ToString('o')
     $script:stepStartedAt = $null
@@ -266,22 +316,30 @@ function Initialize-Guest {
         $encrypted = [IO.File]::ReadAllBytes((Join-Path (Split-Path $root) 'virtual-node-v1.dpapi'))
         $nodeConfig = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($encrypted,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)) | ConvertFrom-Json
         $guestDir = 'C:\ProgramData\CodeSeam\Network'
-        Invoke-Command -Session $session -ScriptBlock {
+        $uplink = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock {
             param($dir)
             Stop-ScheduledTask -TaskName 'CodeSeam-Network' -ErrorAction SilentlyContinue
             Start-Sleep -Seconds 2
             New-Item -ItemType Directory -Path $dir -Force | Out-Null
             & icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
             if ($LASTEXITCODE -ne 0) { throw 'Guest 代理凭据目录权限设置失败' }
+            # 重试时旧 TUN 可能仍有默认路由，代理自身的连接须使用外部网关。
+            $route = Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop |
+                Where-Object { $_.InterfaceAlias -ne 'CodeSeam-TUN' -and $_.NextHop -ne '0.0.0.0' } |
+                Sort-Object { [int]$_.RouteMetric + [int](Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction Stop).InterfaceMetric } |
+                Select-Object -First 1
+            if (!$route) { throw '未找到 Guest 的外部默认网关，请检查虚拟交换机连接。' }
+            return $route.InterfaceAlias
         } -ArgumentList $guestDir
         Copy-Item -LiteralPath (Join-Path (Split-Path $root) 'mihomo\mihomo-v1.19.34.exe') -Destination "$guestDir\mihomo.exe" -ToSession $session
         $provider = if ($nodeConfig.uri) { $nodeConfig.uri } else { @{proxies=@($nodeConfig)} | ConvertTo-Json -Depth 30 -Compress }
         $proxyConfig = @{
             'mode'='rule'; 'log-level'='warning'; 'ipv6'=$false
+            'interface-name'=[string]$uplink
             'proxy-providers'=@{ selected=@{type='file'; path='selected.yaml'} }
             'proxy-groups'=@(@{name='selected'; type='select'; use=@('selected')})
             'rules'=@('NETWORK,udp,REJECT','MATCH,selected')
-            'tun'=@{enable=$true; stack='mixed'; 'auto-route'=$true; 'strict-route'=$true; 'auto-detect-interface'=$true; 'dns-hijack'=@('any:53','tcp://any:53'); device='CodeSeam-TUN'}
+            'tun'=@{enable=$true; stack='mixed'; 'auto-route'=$true; 'strict-route'=$true; 'auto-detect-interface'=$false; 'dns-hijack'=@('any:53','tcp://any:53'); device='CodeSeam-TUN'}
             'dns'=@{enable=$true; listen='127.0.0.1:53'; 'enhanced-mode'='redir-host'; 'nameserver'=@('https://1.1.1.1/dns-query#selected','https://8.8.8.8/dns-query#selected'); 'proxy-server-nameserver'=@('https://223.5.5.5/dns-query','https://1.1.1.1/dns-query')}
         } | ConvertTo-Json -Depth 20
         Invoke-Command -Session $session -ScriptBlock {
@@ -298,31 +356,12 @@ function Initialize-Guest {
             Start-Sleep -Seconds 5
             if ((Get-ScheduledTask -TaskName 'CodeSeam-Network').State -ne 'Running') { throw 'Guest 代理未保持运行' }
             Get-NetAdapterBinding -ComponentID ms_tcpip6 | Where-Object Enabled | Disable-NetAdapterBinding | Out-Null
-            Get-NetAdapter | Where-Object Status -eq Up | ForEach-Object { Set-DnsClientServerAddress -InterfaceIndex $_.ifIndex -ServerAddresses '198.18.0.2' }
         } -ArgumentList $guestDir,$provider,$proxyConfig
         Write-GuestProgress 4 'Guest 受管代理已启动，使用第二步选定节点' 'satisfied'
         $index = 5
         Write-GuestProgress 5 '正在 Guest 内验证 DNS'
-        Invoke-Command -Session $session -ScriptBlock {
-            foreach ($tcp in @($false, $true)) {
-                $lastError = $null
-                for ($attempt = 0; $attempt -lt 3; $attempt++) {
-                    try {
-                        $answers = @(Resolve-DnsName www.microsoft.com -Type A -DnsOnly -NoHostsFile -TcpOnly:$tcp -ErrorAction Stop)
-                        if (!$answers.Count) { throw 'Guest DNS 未返回结果' }
-                        $lastError = $null
-                        break
-                    } catch {
-                        $lastError = $_
-                        if ($attempt -lt 2) { Start-Sleep -Seconds 2 }
-                    }
-                }
-                if ($lastError) { throw $lastError }
-            }
-            $dns = @(Get-NetAdapter | Where-Object Status -eq Up | Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object { $_.ServerAddresses.Count -gt 0 })
-            if (@($dns | Where-Object { $_.ServerAddresses | Where-Object { $_ -ne '198.18.0.2' } }).Count) { throw 'Guest 存在非受管 DNS' }
-        }
-        Write-GuestProgress 5 'Guest DNS 经受管隧道解析成功，加密 DNS 经已选节点，UDP / TCP 查询均通过' 'satisfied'
+        $dnsResult = Set-GuestVerifiedDns $session
+        Write-GuestProgress 5 $dnsResult.detail $dnsResult.status
         $index = 6
         Write-GuestProgress 6 '正在 Guest 内验证实际出口及 IPv6 / UDP 策略'
         $observed = Invoke-Command -Session $session -ScriptBlock {
@@ -337,7 +376,8 @@ function Initialize-Guest {
             Set-NetFirewallRule -Name 'CodeSeam-Block-UDP' -InterfaceAlias $externalInterfaces
             if ((Get-NetFirewallRule -PolicyStore ActiveStore -Name 'CodeSeam-Block-UDP').Enabled -ne 'True' -or @(Get-NetFirewallProfile | Where-Object { !$_.Enabled }).Count) { throw 'Guest UDP 阻断规则未启用' }
             # EXIT_TRACE_HELPER
-            return (Get-CodeSeamExitTrace 20).ip
+            try { return (Get-CodeSeamExitTrace 20).ip }
+            catch { throw ('Guest 无法通过所选节点验证出口，请检查虚拟机上联网卡到节点的连接。' + $_.Exception.Message) }
         }
         if ($observed -ne $record.node.exitIp) { throw "Guest 实测出口 $observed 与第二步已选出口不一致" }
         Write-GuestProgress 6 "Guest 实测出口：$observed；IPv6 已关闭，UDP 已阻断" 'satisfied'

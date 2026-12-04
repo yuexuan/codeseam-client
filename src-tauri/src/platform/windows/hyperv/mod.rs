@@ -34,7 +34,9 @@ fn controller_script() -> String {
 
 pub(crate) fn run(action: &str, config: Value, node: Option<NodeSummary>) -> Result<Value, String> {
     let request = json!({"action": action, "config": config, "root": vault::dir()?.join("Virtual"), "node": node});
-    let seconds = if action == "browser_prepare" {
+    let seconds = if action == "initialize" {
+        7560 // Guest 上一次安装任务最多可能运行两小时。
+    } else if action == "browser_prepare" {
         900
     } else {
         600

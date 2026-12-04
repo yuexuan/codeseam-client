@@ -25,6 +25,8 @@ pub fn run_script_with_timeout<T: serde::de::DeserializeOwned>(
     if !cfg!(windows) {
         return Err("环境预检当前仅支持 Windows".into());
     }
+    // ScriptBlock::Create receives text, so remove the optional UTF-8 file signature.
+    let script = script.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(script);
     let mut child = super::managed_process::hidden("powershell.exe").args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); $s=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd())); try { & ([ScriptBlock]::Create($s)) } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }"])
  .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("无法启动 Windows 操作：{e}"))?;
     #[cfg(windows)]
@@ -96,6 +98,15 @@ pub fn run_script_with_timeout<T: serde::de::DeserializeOwned>(
 
 #[cfg(all(test, windows))]
 mod tests {
+    #[test]
+    fn script_transport_accepts_utf8_bom_before_comment() {
+        let script = "\u{feff}# 只读检测\r\n'通过' | ConvertTo-Json";
+        assert_eq!(
+            super::run_script::<String>(script.as_bytes()).unwrap(),
+            "通过"
+        );
+    }
+
     #[test]
     fn script_transport_preserves_unicode_and_parser_errors() {
         let result: serde_json::Value = super::run_script(

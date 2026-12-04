@@ -1,5 +1,6 @@
 use crate::application::{nodes, runtime};
 use crate::infrastructure::vault;
+use base64::{engine::general_purpose::STANDARD, Engine};
 
 pub fn execute(action: String, payload: String) -> Result<String, String> {
     if action == "status" {
@@ -43,14 +44,13 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
         return Err("未知虚拟机操作".into());
     }
     let mut input: serde_json::Value = serde_json::from_str(&payload).map_err(|e| e.to_string())?;
-    let node = if [
-        "create",
-        "initialize",
-        "ensure_ready",
-        "browser_prepare",
-        "repair_node",
-    ]
-    .contains(&action.as_str())
+    let node = if action == "initialize" {
+        let (selected, provider) = nodes::selected_virtual_node()?;
+        let bytes = serde_json::to_vec(&provider).map_err(|e| e.to_string())?;
+        let encrypted = crate::platform::credentials::crypt(&bytes, true)?;
+        input["encryptedProvider"] = STANDARD.encode(encrypted).into();
+        Some(selected)
+    } else if ["create", "ensure_ready", "browser_prepare", "repair_node"].contains(&action.as_str())
     {
         Some(nodes::read()?.selected_verified()?.clone())
     } else {
@@ -69,12 +69,6 @@ pub fn execute(action: String, payload: String) -> Result<String, String> {
             .ok_or("无法确定所选出口的目标时区，请返回第二步重新测试节点")?;
         input["node"] = serde_json::to_value(selected).map_err(|e| e.to_string())?;
         input["timezoneTarget"] = serde_json::to_value(timezone).map_err(|e| e.to_string())?;
-    }
-    if action == "initialize" {
-        vault::save(
-            "virtual-node-v1.dpapi",
-            &serde_json::to_vec(&nodes::virtual_node_config()?).map_err(|e| e.to_string())?,
-        )?;
     }
     if action == "repair_node" {
         input["nodeConfig"] = nodes::virtual_node_config()?;
